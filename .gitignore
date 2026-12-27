@@ -19,9 +19,15 @@ __pycache__/
 # PHP / ReactPHP sidecar
 sidecar/vendor/
 sidecar/.phpunit.result.cache
+sidecar/.phpunit.cache/
 sidecar/*.sqlite
 sidecar/*.sqlite3
 sidecar/.env
+
+# Local runtime configs & built asset packs
+config/agent-control.txt
+config/agent_api.txt
+dist/
 
 # Node / Discord Activity plugin
 node_modules/

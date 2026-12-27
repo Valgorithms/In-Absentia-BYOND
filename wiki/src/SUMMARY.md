@@ -20,5 +20,6 @@
 # Architecture & Development
 
 - [System Architecture & API](architecture/overview.md)
+- [Bot & API Playthrough Guide](architecture/bot-api-guide.md)
 - [Development Status & Roadmap](architecture/development-status.md)
 - [Contributing & Local Setup](architecture/contributing.md)

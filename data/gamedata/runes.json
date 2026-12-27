@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "instability_thresholds": {
+    "stable_max_ratio": 0.85,
+    "strained_max_ratio": 1.0,
+    "rupture_chance_per_excess_ratio": 0.65,
+    "degradation_per_tick_over_cap": 2.5
+  },
+  "runes": {
+    "rune_sharpness": {
+      "id": "rune_sharpness",
+      "name": "Rune of Sharpness",
+      "mana_cost": 12,
+      "effective_cap": 30,
+      "instability_weight": 1.1,
+      "stat_bonus": {
+        "edge_power": 15,
+        "quality_bonus": 0.1
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 1,
+        "iron_ingot": 1,
+        "refined_flux": 1
+      },
+      "target_slot": "weapon",
+      "description": "Etches a resonant bevel-lattice along forged steel to amplify cutting efficacy."
+    },
+    "rune_durability": {
+      "id": "rune_durability",
+      "name": "Rune of Durability",
+      "mana_cost": 10,
+      "effective_cap": 25,
+      "instability_weight": 0.8,
+      "stat_bonus": {
+        "integrity_mult": 1.35,
+        "wear_reduction": 0.25
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 1,
+        "iron_ingot": 1,
+        "copper": 1
+      },
+      "target_slot": "any",
+      "description": "Reinforces molecular cohesion in tools, blades, and structural fittings against wear and raid blows."
+    },
+    "rune_warding": {
+      "id": "rune_warding",
+      "name": "Rune of Warding",
+      "mana_cost": 16,
+      "effective_cap": 40,
+      "instability_weight": 1.0,
+      "stat_bonus": {
+        "miasma_resist": 0.35,
+        "ward_strength": 12
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 2,
+        "copper": 2
+      },
+      "target_slot": "ward_or_armor",
+      "description": "Projects a tight harmonic barrier that deflects frontier Miasma and dampens demonspawn strikes."
+    },
+    "rune_haste": {
+      "id": "rune_haste",
+      "name": "Rune of Haste",
+      "mana_cost": 18,
+      "effective_cap": 45,
+      "instability_weight": 1.4,
+      "stat_bonus": {
+        "efficiency_bonus": 0.12,
+        "dex_bonus": 2
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 2,
+        "refined_flux": 1,
+        "arcane_essence": 1
+      },
+      "target_slot": "tool_or_weapon",
+      "description": "Accelerates kinetic transfer in precision tools and weapons at the cost of higher arcane strain."
+    },
+    "rune_channeling": {
+      "id": "rune_channeling",
+      "name": "Rune of Channeling",
+      "mana_cost": 15,
+      "effective_cap": 50,
+      "instability_weight": 1.2,
+      "stat_bonus": {
+        "chalice_transfer_mult": 1.25,
+        "mana_efficiency": 0.15
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 2,
+        "copper": 2,
+        "arcane_essence": 1
+      },
+      "target_slot": "focus",
+      "description": "Aligns copper conduits to pour ambient mana smoothly into the Town Hall Chalice and ward pylons."
+    },
+    "rune_light": {
+      "id": "rune_light",
+      "name": "Rune of Lantern Light",
+      "mana_cost": 6,
+      "effective_cap": 15,
+      "instability_weight": 0.5,
+      "stat_bonus": {
+        "light_radius": 5,
+        "miasma_visibility": 1
+      },
+      "required_knowledge": "artifice_rune:bind",
+      "required_materials": {
+        "mana_crystal": 1,
+        "copper": 1
+      },
+      "target_slot": "any",
+      "description": "Emits steady warm radiance that pierces subterranean cellars and frontier Miasma haze."
+    }
+  }
+}

@@ -321,3 +321,231 @@
 		agent_fail("GOVERNANCE_FAILED", res["error"])
 	api.audit(A, "ia_governance_apply", "[z_id]: [req["policy_type"]]", FALSE)
 	return res
+
+// 17. ia_raid_status ({"zone_id"?})
+/datum/agent_action/ia_raid_status
+	name = "ia_raid_status"
+	scope = "observe"
+	reads_only = TRUE
+
+/datum/agent_action/ia_raid_status/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	api.audit_read(A, "ia_raid_status", z_id)
+	return ia_raids_ss().status_for_zone(z_id)
+
+// 18. ia_raid_trigger ({"zone_id"?,"archetype"?,"intensity"?,"threat_override"?,"resolve_immediately"?})
+/datum/agent_action/ia_raid_trigger
+	name = "ia_raid_trigger"
+	scope = "ia_admin"
+	reads_only = FALSE
+
+/datum/agent_action/ia_raid_trigger/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/override = isnum(req["threat_override"]) ? req["threat_override"] : (isnum(req["intensity"]) ? req["intensity"] : null)
+	var/resolve_now = ("resolve_immediately" in req) ? (req["resolve_immediately"] ? TRUE : FALSE) : TRUE
+	var/list/res = ia_raids_ss().trigger_raid(z_id, req["archetype"], override, resolve_now)
+	if (!res["ok"])
+		agent_fail(res["code"] || "RAID_FAILED", res["detail"])
+	api.audit(A, "ia_raid_trigger", "[z_id]: [res["raid_id"]] ([res["status"]])", FALSE)
+	return res
+
+// 19. ia_artifice_rune ({"contract_id"?,"character_id","rune_id","item_id"?,"mana_allocation"?,"contribution_mode"?,"location"?})
+/datum/agent_action/ia_artifice_rune
+	name = "ia_artifice_rune"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_artifice_rune/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	if (!istext(char_id) || !length(char_id))
+		agent_fail("bad_args", "character_id is required")
+	var/mob/living/ia_citizen/owner = ia_citizen_get(char_id)
+	if (!owner)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	var/list/spec = req.Copy()
+	spec["type"] = IA_CONTRACT_ARTIFICE_RUNE
+	spec["knowledge_variant"] = "artifice_rune:bind"
+	C.configure_from_spec(owner, spec)
+	if (istext(req["item_id"]) && length(req["item_id"]))
+		for (var/obj/item/I in owner.contents)
+			if (!QDELETED(I) && (I.item_id == req["item_id"] || persistent_id_of(I) == req["item_id"]))
+				C.artifice_item_ref = lazy_ref(I)
+				break
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "ARTIFICE_FAILED", res["detail"])
+	var/list/snap = res["contract"]
+	var/list/rdef = ia_gamedata().rune_def(C.artifice_rune_id)
+	snap["rune_id"] = C.artifice_rune_id
+	snap["mana_cost"] = islist(rdef) ? rdef["mana_cost"] : 10
+	snap["instability_risk"] = islist(rdef) ? rdef["instability_weight"] : 1.0
+	api.audit(A, "ia_artifice_rune", "[C.id] ([C.artifice_rune_id]) by [char_id]", FALSE)
+	return snap
+
+// 20. ia_teach_knowledge ({"contract_id"?,"character_id"?,"mentor_character_id"?,"mentor_char_id"?,"apprentice_character_id"?,"apprentice_char_id"?,"knowledge_variant"?,"knowledge_id"?})
+/datum/agent_action/ia_teach_knowledge
+	name = "ia_teach_knowledge"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_teach_knowledge/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/mentor_id = req["mentor_character_id"] || req["mentor_char_id"] || req["character_id"]
+	var/apprentice_id = req["apprentice_character_id"] || req["apprentice_char_id"]
+	var/k_id = req["knowledge_variant"] || req["knowledge_id"]
+	if (!istext(mentor_id) || !istext(apprentice_id) || !istext(k_id))
+		agent_fail("bad_args", "mentor_character_id, apprentice_character_id, and knowledge_id are required")
+	var/mob/living/ia_citizen/mentor = ia_citizen_get(mentor_id)
+	if (!mentor)
+		agent_fail("CHARACTER_NOT_FOUND", "Mentor [mentor_id] not found")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	C.configure_from_spec(mentor, list(
+		"type" = IA_CONTRACT_TEACH_KNOWLEDGE,
+		"knowledge_variant" = "teach_knowledge:mentor",
+		"target_knowledge" = k_id,
+		"apprentice_character_id" = apprentice_id,
+		"location" = req["location"],
+	))
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "TEACH_FAILED", res["detail"])
+	api.audit(A, "ia_teach_knowledge", "[C.id] [mentor_id] -> [apprentice_id] ([k_id])", FALSE)
+	return res["contract"]
+
+// 21. ia_consume_item ({"character_id","consumable_id"?,"item_id"?})
+/datum/agent_action/ia_consume_item
+	name = "ia_consume_item"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_consume_item/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	var/cid = req["consumable_id"] || req["item_id"]
+	if (!istext(char_id) || !istext(cid))
+		agent_fail("bad_args", "character_id and consumable_id are required")
+	var/mob/living/ia_citizen/C = ia_citizen_get(char_id)
+	if (!C)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/list/res = C.consume_item(cid)
+	if (!res["ok"])
+		agent_fail(res["code"] || "CONSUME_FAILED", res["detail"])
+	api.audit(A, "ia_consume_item", "[char_id] consumed [cid]", FALSE)
+	return res
+
+// 22. ia_reclaim_territory ({"contract_id"?,"character_id","zone_id"?,"target_region"?,"contribution_mode"?,"location"?})
+/datum/agent_action/ia_reclaim_territory
+	name = "ia_reclaim_territory"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_reclaim_territory/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	if (!istext(char_id) || !length(char_id))
+		agent_fail("bad_args", "character_id is required")
+	var/mob/living/ia_citizen/owner = ia_citizen_get(char_id)
+	if (!owner)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	var/list/spec = req.Copy()
+	spec["type"] = IA_CONTRACT_RECLAIM_TERRITORY
+	spec["knowledge_variant"] = "guild_ward_pylon:basic"
+	if (!spec["contribution_mode"])
+		spec["contribution_mode"] = IA_CONTRIB_OPEN
+	C.configure_from_spec(owner, spec)
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "RECLAIM_FAILED", res["detail"])
+	api.audit(A, "ia_reclaim_territory", "[C.id] -> [C.target_region] by [char_id]", FALSE)
+	return res["contract"]
+
+// 23. ia_region_transfer ({"character_id","target_region"})
+/datum/agent_action/ia_region_transfer
+	name = "ia_region_transfer"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_region_transfer/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	var/target_reg = req["target_region"]
+	if (!istext(char_id) || !istext(target_reg) || !length(target_reg))
+		agent_fail("bad_args", "character_id and target_region are required")
+	var/mob/living/ia_citizen/C = ia_citizen_get(char_id)
+	if (!C)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/list/rdef = ia_gamedata().region_def(target_reg)
+	if (!islist(rdef))
+		agent_fail("UNKNOWN_REGION", "Unknown target region [target_reg]")
+	var/list/packed = region_travel().pack(C)
+	if (istext(packed))
+		agent_fail("PACK_FAILED", packed)
+	var/from_reg = C.zone_id || core_hooks().world_id()
+	var/tid = "xfer_[char_id]_[world.realtime]"
+	C.zone_id = target_reg
+	api.audit(A, "ia_region_transfer", "[char_id]: [from_reg] -> [target_reg]", FALSE)
+	return list(
+		"transfer_id" = tid,
+		"character_id" = char_id,
+		"from_region" = from_reg,
+		"target_region" = target_reg,
+		"packed_payload" = packed,
+		"status" = "TRANSFERRED",
+	)
+
+// 24. ia_world_save ({"path"?,"reason"?})
+/datum/agent_action/ia_world_save
+	name = "ia_world_save"
+	scope = "ia_admin"
+	reads_only = FALSE
+
+/datum/agent_action/ia_world_save/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/list/res = ia_persistence().save_world(req["path"], req["reason"] || "agent_api")
+	if (!res["saved"])
+		agent_fail("SAVE_FAILED", "World save failed")
+	api.audit(A, "ia_world_save", "[res["generation"]] ([res["mode"]])", FALSE)
+	return res
+
+// 25. ia_market_deliver ({"listing_id","seller_character_id"?,"seller_id"?,"buyer_character_id"?,"buyer_id"?,"item_id"?,"item_type"?,"variant"?,"item_subtype"?,"quality"?,"quantity"})
+/datum/agent_action/ia_market_deliver
+	name = "ia_market_deliver"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_market_deliver/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/listing_id = req["listing_id"]
+	var/buyer_id = req["buyer_character_id"] || req["buyer_id"]
+	var/item_id = req["item_id"] || req["item_type"]
+	var/variant = req["variant"] || req["item_subtype"]
+	var/quality = req["quality"] || IA_QUALITY_COMMON
+	var/qty = max(1, round(text2num("[req["quantity"]]") || 1))
+	if (!istext(buyer_id) || !istext(item_id))
+		agent_fail("bad_args", "buyer_character_id and item_id are required")
+	var/mob/living/ia_citizen/buyer = ia_citizen_get(buyer_id)
+	var/datum/ia_zone/Z = ia_zone_get(buyer ? buyer.zone_id : "ironhaven")
+	var/obj/structure/ia_stockpile/S = Z ? Z.get_main_stockpile() : null
+	if (ia_gamedata().research_material(item_id))
+		ia_spawn_research_drop(item_id, qty, buyer, S)
+	else if (ia_gamedata().material(item_id))
+		if (buyer)
+			new /obj/item/ia_material(buyer, item_id, qty)
+		else if (S)
+			S.deposit_material(item_id, qty)
+	else
+		var/atom/movable/dest = buyer || S
+		if (dest)
+			new /obj/item/ia_crafted(dest, item_id, variant, quality, qty)
+	api.audit(A, "ia_market_deliver", "[listing_id] -> [buyer_id] ([qty]x [item_id])", FALSE)
+	return list(
+		"listing_id" = listing_id,
+		"delivered" = TRUE,
+		"buyer_character_id" = buyer_id,
+		"item_id" = item_id,
+		"variant" = variant,
+		"quality" = quality,
+		"quantity" = qty,
+	)

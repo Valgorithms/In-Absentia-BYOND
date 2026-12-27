@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "regions": {
+    "ironhaven": {
+      "id": "ironhaven",
+      "name": "Ironhaven Core",
+      "role": "core",
+      "reclaimable": false,
+      "reclamation_pylons_required": 0,
+      "ambient_miasma_baseline": 0.15,
+      "ambient_mana_baseline": 65,
+      "min_ward_charge": 20,
+      "recommended_tier": 1,
+      "travel_gateways": [
+        {
+          "gateway_id": "ironhaven_north_gate",
+          "target_region": "ashen_frontier",
+          "x": 15,
+          "y": 28,
+          "z": 1,
+          "storey": 0,
+          "unlocked_by": "guild_ward_pylon:basic"
+        }
+      ],
+      "description": "The ancestral fortified settlement anchored by the Town Hall Chalice, smithies, and Guild Sanctum."
+    },
+    "ashen_frontier": {
+      "id": "ashen_frontier",
+      "name": "Ashen Frontier",
+      "role": "frontier",
+      "reclaimable": true,
+      "reclamation_pylons_required": 1,
+      "ambient_miasma_baseline": 0.65,
+      "ambient_mana_baseline": 45,
+      "min_ward_charge": 35,
+      "recommended_tier": 2,
+      "travel_gateways": [
+        {
+          "gateway_id": "ashen_south_road",
+          "target_region": "ironhaven",
+          "x": 15,
+          "y": 3,
+          "z": 1,
+          "storey": 0,
+          "unlocked_by": null
+        },
+        {
+          "gateway_id": "ashen_deep_shaft",
+          "target_region": "mithril_deep",
+          "x": 26,
+          "y": 24,
+          "z": 1,
+          "storey": 0,
+          "unlocked_by": "guild_ward_pylon:basic"
+        }
+      ],
+      "description": "Miasma-choked borderlands rich in surface iron veins, wild herbs, and ruined outposts awaiting ward reclamation."
+    },
+    "mithril_deep": {
+      "id": "mithril_deep",
+      "name": "Mithril Deep",
+      "role": "advanced",
+      "reclaimable": true,
+      "reclamation_pylons_required": 3,
+      "ambient_miasma_baseline": 0.9,
+      "ambient_mana_baseline": 110,
+      "min_ward_charge": 60,
+      "recommended_tier": 3,
+      "travel_gateways": [
+        {
+          "gateway_id": "mithril_lift_head",
+          "target_region": "ashen_frontier",
+          "x": 10,
+          "y": 4,
+          "z": 1,
+          "storey": 0,
+          "unlocked_by": null
+        }
+      ],
+      "description": "High-mana subterranean caverns teeming with luminous mithril ore seams and lethal ambient Miasma."
+    }
+  }
+}

@@ -1,4 +1,4 @@
-/* In Absentia Collapsible Activity Drawer — CSP-safe companion styles for civ13-core */
+/* In Absentia Collapsible Activity Drawer — CSP-safe companion styles for civ13-core (7 tabs + SSE ticker) */
 
 #ia-drawer-launch {
   position: absolute;
@@ -13,10 +13,7 @@
   border: 1px solid var(--accent);
   box-shadow: var(--shadow-soft);
 }
-#ia-drawer-launch:hover {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
+#ia-drawer-launch:hover,
 #ia-drawer-launch[aria-expanded="true"] {
   background: var(--accent);
   color: var(--accent-ink);
@@ -25,7 +22,7 @@
 #ia-drawer {
   display: flex;
   flex-direction: column;
-  flex: 0 0 clamp(320px, 31vw, 440px);
+  flex: 0 0 clamp(340px, 33vw, 470px);
   min-width: 0;
   min-height: 0;
   background:
@@ -49,7 +46,7 @@
 }
 .ia-standalone #ia-drawer {
   flex: 1;
-  max-width: 960px;
+  max-width: 980px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -116,7 +113,7 @@
 .ia-pill-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
   font-size: 12px;
 }
@@ -135,18 +132,21 @@
 .ia-pill.is-warn { color: var(--amber); border-color: hsl(38 82% 65% / .45); }
 .ia-pill.is-bad { color: var(--danger); border-color: hsl(8 72% 68% / .45); }
 
+/* 7-tab compact wrap bar */
 .ia-tabs {
   flex: none;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 6px 8px;
   background: var(--bg-elev);
   border-bottom: 1px solid var(--line);
 }
 .ia-tabs button {
-  min-height: 30px;
-  padding: 0 4px;
+  flex: 1 1 auto;
+  min-width: 64px;
+  min-height: 29px;
+  padding: 0 6px;
   font-size: 12px;
   color: var(--text);
   background: var(--bg-deep);
@@ -158,6 +158,64 @@
   border-color: var(--accent);
   font-weight: 700;
 }
+
+/* Live SSE Event Feed ticker */
+.ia-ticker {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: hsl(196 38% 7%);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  min-height: 28px;
+}
+.ia-ticker-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.ia-ticker-dot.is-live { background: var(--sage); box-shadow: 0 0 6px hsl(154 38% 62% / .7); }
+.ia-ticker-dot.is-warn { background: var(--amber); }
+.ia-ticker-dot.is-bad { background: var(--danger); }
+.ia-ticker-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.ia-ticker-toggle {
+  flex: none;
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.ia-feed-log {
+  flex: none;
+  max-height: 128px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--bg-deep);
+  border-bottom: 1px solid var(--line-strong);
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.ia-feed-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid hsl(184 20% 22% / .45);
+  padding-bottom: 3px;
+}
+.ia-feed-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ia-feed-topic { color: var(--accent); font-family: var(--font-mono); font-size: 11px; }
+.ia-feed-time { color: var(--text-muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .ia-banner {
   flex: none;
@@ -306,7 +364,7 @@ button.ia-danger:hover {
 }
 .ia-form-row {
   display: grid;
-  grid-template-columns: 110px 1fr;
+  grid-template-columns: 112px 1fr;
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -382,7 +440,7 @@ button.ia-danger:hover {
 @media (max-aspect-ratio: 1/1) {
   #ia-drawer {
     flex: 0 0 auto;
-    max-height: 46vh;
+    max-height: 48vh;
     border-left: 0;
     border-top: 1px solid var(--line-strong);
   }

@@ -60,6 +60,11 @@ final class TopicBridgeAndWebhookTest extends TestCase
             self::assertSame('circuit_breaker_open', $e->errorCode);
         }
         self::assertCount(3, $transport->calls);
+
+        // Verify BYOND DM native integer boolean `{"ok": 1, ...}` is accepted cleanly after reset
+        $client->resetCircuit();
+        $transport->setResponder(static fn (): array => ['ok' => 1, 'action' => 'ia_status', 'result' => ['world' => 'ironhaven']]);
+        self::assertSame(['world' => 'ironhaven'], $client->status());
     }
 
     public function testMockedTopicContractRoundTripsAndHmacWebhookFanout(): void

@@ -1,0 +1,55 @@
+{
+  "schema": "InAbsentia.sidecars.example.v1",
+  "note": "Copy to an untracked config/sidecars.json and populate 32+ byte secret token files before running live sidecars. Never commit real secret tokens.",
+  "php_binary": "php",
+  "supervisor": {
+    "base_backoff_ms": 200,
+    "max_backoff_ms": 30000,
+    "max_crashes": 5,
+    "window_sec": 60,
+    "health_timeout_ms": 2000
+  },
+  "services": {
+    "ia-gateway": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 8080,
+      "health_path": "/api/v1/health",
+      "script": "sidecar/bin/ia-gateway.php",
+      "env": {
+        "IA_DB_DSN": "sqlite:sidecar/var/in_absentia.sqlite",
+        "IA_GAMEDATA_DIR": "data/gamedata",
+        "IA_BYOND_HOST": "127.0.0.1",
+        "IA_BYOND_PORT": "7777",
+        "IA_BYOND_AGENT": "ia_gateway"
+      },
+      "token_files": {
+        "IA_JWT_SECRET": "config/ia-jwt-secret.txt",
+        "IA_GATEWAY_SECRET": "config/ia-gateway-secret.txt",
+        "IA_WEBHOOK_SECRET": "config/ia-webhook-secret.txt",
+        "IA_BYOND_TOKEN": "config/ia-byond-token.txt"
+      }
+    },
+    "proc-db": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 45300,
+      "health_path": "/health",
+      "script": "core/tools/sidecars/reactphp/bin/proc-db.php",
+      "db": "data/sidecars/proc-db.sqlite",
+      "token_file": "config/sidecar-db-token.txt",
+      "max_bytes": 131072
+    },
+    "proc-http": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 45301,
+      "health_path": "/health",
+      "script": "core/tools/sidecars/reactphp/bin/proc-http.php",
+      "mode": "live",
+      "outbox": "data/sidecars/http_outbox.jsonl",
+      "token_file": "config/sidecar-http-token.txt",
+      "max_bytes": 131072
+    }
+  }
+}

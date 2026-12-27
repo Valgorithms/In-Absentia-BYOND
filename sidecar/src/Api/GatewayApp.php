@@ -7,8 +7,10 @@ namespace InAbsentia\Sidecar\Api;
 use InAbsentia\Sidecar\Bridge\TopicClient;
 use InAbsentia\Sidecar\Bridge\TopicException;
 use InAbsentia\Sidecar\Bridge\WorldEventReceiver;
+use InAbsentia\Sidecar\Database\Uuid;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
+use InAbsentia\Sidecar\Ledger\AuditService;
 use InAbsentia\Sidecar\Ledger\ContractService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\GovernanceService;
@@ -17,12 +19,15 @@ use InAbsentia\Sidecar\Ledger\WorldService;
 use InAbsentia\Sidecar\Realtime\WebSocketHub;
 use InAbsentia\Sidecar\Security\HttpException;
 use InAbsentia\Sidecar\Security\RateLimiter;
+use InAbsentia\Sidecar\Security\Security;
 use InAbsentia\Sidecar\Security\TokenService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use React\EventLoop\Loop;
 use React\Http\Message\Response;
+use React\Stream\ThroughStream;
 
 final class GatewayApp
 {
@@ -42,6 +47,8 @@ final class GatewayApp
         private readonly RateLimiter $rateLimiter = new RateLimiter(),
         private readonly ?TopicClient $topicClient = null,
         private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly ?AuditService $audit = null,
+        private readonly string $gatewaySecret = '',
     ) {
         $this->router = new Router();
         $this->registerRoutes();
@@ -145,10 +152,31 @@ final class GatewayApp
                     'recipes' => count($this->gamedata->recipes()),
                     'buildings' => count($this->gamedata->buildings()),
                     'species' => count($this->gamedata->species()),
+                    'consumables' => count($this->gamedata->consumables()),
+                    'runes' => count($this->gamedata->runes()),
+                    'regions' => count($this->gamedata->regions()),
                 ],
                 'byond_circuit_open' => $this->topicClient?->isCircuitOpen() ?? false,
+                'realtime_subscribers' => $this->wsHub->subscriberCount(),
             ];
         }, requiresAuth: false);
+
+        // Shared GameData Catalogs (all 10 Phase 1-6 JSON files)
+        $r->add('GET', '/api/v1/gamedata/{catalog}', function (ServerRequestInterface $req, array $p): array {
+            $data = $this->gamedata->catalog($p['catalog']);
+            if ($data === null) {
+                throw new HttpException(
+                    404,
+                    'UNKNOWN_CATALOG',
+                    'Unknown gamedata catalog. Allowed: ' . implode(', ', $this->gamedata->catalogNames())
+                );
+            }
+
+            return [
+                'catalog' => str_replace('_', '-', strtolower($p['catalog'])),
+                'data' => $data,
+            ];
+        }, requiresAuth: true);
 
         // Auth
         $r->add('POST', '/api/v1/auth/register', function (ServerRequestInterface $req): array {
@@ -243,6 +271,14 @@ final class GatewayApp
 
             if ($this->topicClient !== null) {
                 $acc = $this->accounts->getAccount($auth['account_id']);
+                $zoneSlug = 'ironhaven';
+                if (!empty($char['zone_id'])) {
+                    try {
+                        $zoneSlug = (string) $this->world->getZone((string) $char['zone_id'])['slug'];
+                    } catch (\Throwable) {
+                        $zoneSlug = (string) $char['zone_id'];
+                    }
+                }
                 try {
                     $this->topicClient->characterSpawn([
                         'character_id' => $char['id'],
@@ -251,7 +287,7 @@ final class GatewayApp
                         'species' => $char['species'],
                         'base_stats' => $char['base_stats'],
                         'preloaded_knowledge' => is_array($b['preloaded_knowledge'] ?? null) ? $b['preloaded_knowledge'] : [],
-                        'starting_zone' => $char['zone_id'],
+                        'starting_zone' => $zoneSlug,
                         'discord_id' => $acc['discord_id'],
                         'byond_ckey' => $acc['byond_ckey'],
                     ], $char['id']);
@@ -345,6 +381,31 @@ final class GatewayApp
             ];
         }, requiresAuth: true);
 
+        $r->add('GET', '/api/v1/characters/{id}/discoveries', function (ServerRequestInterface $req, array $p): array {
+            return $this->accounts->getCharacterDiscoveries($p['id']);
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/characters/{id}/consume', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $consumableId = (string) ($b['consumable_id'] ?? ($b['item_id'] ?? ''));
+            if ($consumableId === '') {
+                throw new HttpException(400, 'MISSING_CONSUMABLE_ID', 'consumable_id is required.');
+            }
+            $qty = max(1, (int) ($b['quantity'] ?? 1));
+
+            return $this->accounts->consumeItem($auth['account_id'], $p['id'], $consumableId, $qty, $this->topicClient, $this->audit);
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/characters/{id}/transfer', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $targetRegion = (string) ($b['target_region'] ?? '');
+            if ($targetRegion === '') {
+                throw new HttpException(400, 'MISSING_TARGET_REGION', 'target_region is required.');
+            }
+
+            return $this->accounts->transferRegion($auth['account_id'], $p['id'], $targetRegion, $this->topicClient, $this->audit);
+        }, requiresAuth: true, requiresWriteScope: true);
+
         // Contracts
         $r->add('GET', '/api/v1/contracts', function (ServerRequestInterface $req): array {
             return ['contracts' => $this->contracts->listContracts($req->getQueryParams())];
@@ -353,6 +414,30 @@ final class GatewayApp
         $r->add('POST', '/api/v1/contracts', function (ServerRequestInterface $req, array $p, array $auth): array {
             $b = $this->readJsonBody($req);
             $contract = $this->contracts->createContract($auth['account_id'], $b);
+            $contract['_status'] = 201;
+
+            return $contract;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/contracts/artifice', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $contract = $this->contracts->createArtificeContract($auth['account_id'], $b, $this->audit);
+            $contract['_status'] = 201;
+
+            return $contract;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/contracts/teach', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $contract = $this->contracts->createTeachContract($auth['account_id'], $b, $this->audit);
+            $contract['_status'] = 201;
+
+            return $contract;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/contracts/reclaim', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $contract = $this->contracts->createReclaimContract($auth['account_id'], $b, $this->audit);
             $contract['_status'] = 201;
 
             return $contract;
@@ -498,11 +583,171 @@ final class GatewayApp
             return ['events' => $this->world->getWorldEvents($limit)];
         }, requiresAuth: true);
 
+        $r->add('GET', '/api/v1/world/raids', function (ServerRequestInterface $req): array {
+            $q = $req->getQueryParams();
+            $zoneId = isset($q['zone_id']) ? (string) $q['zone_id'] : null;
+
+            return ['raids' => $this->world->listRaids($zoneId)];
+        }, requiresAuth: true);
+
         $r->add('GET', '/api/v1/world/raids/next', function (ServerRequestInterface $req): array {
             $q = $req->getQueryParams();
             $zoneId = isset($q['zone_id']) ? (string) $q['zone_id'] : null;
 
             return ['raid' => $this->world->getNextRaid($zoneId)];
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/world/raids/trigger', function (ServerRequestInterface $req): array {
+            $providedSecret = $req->getHeaderLine('X-Gateway-Secret');
+            $secretValid = $this->gatewaySecret !== '' && Security::tokensEqual($providedSecret, $this->gatewaySecret);
+            $actorAccountId = null;
+            $actorCharacterId = null;
+            $b = $this->readOptionalJsonBody($req);
+            $zoneRef = (string) ($b['zone_id'] ?? 'ironhaven');
+
+            if (!$secretValid) {
+                $auth = $this->authenticate($req);
+                if ($auth === null) {
+                    throw new HttpException(401, 'UNAUTHORIZED', 'Admin X-Gateway-Secret or authenticated zone office holder is required.');
+                }
+                if (!in_array('write', $auth['scopes'], true)) {
+                    throw new HttpException(403, 'INSUFFICIENT_SCOPE', 'Write scope is required.');
+                }
+                $zone = $this->world->getZone($zoneRef);
+                $charId = (string) ($b['character_id'] ?? '');
+                $offices = $this->governance->listOffices($zone['id']);
+                $isHolder = false;
+                foreach ($offices as $off) {
+                    if ($charId !== '' && ($off['holder_id'] ?? null) === $charId) {
+                        $this->accounts->assertCharacterOwnedBy($charId, $auth['account_id']);
+                        $isHolder = true;
+                        break;
+                    }
+                }
+                if (!$isHolder) {
+                    throw new HttpException(403, 'FORBIDDEN', 'Only gateway admin secret or an active zone office holder may trigger raids.');
+                }
+                $actorAccountId = $auth['account_id'];
+                $actorCharacterId = $charId;
+            }
+
+            $threat = isset($b['threat_override']) ? (float) $b['threat_override'] : (isset($b['intensity']) ? (float) $b['intensity'] : null);
+            $archetype = isset($b['archetype']) ? (string) $b['archetype'] : null;
+            $resolveNow = !empty($b['resolve_immediately']);
+
+            $raid = $this->world->triggerRaid(
+                $zoneRef,
+                $threat,
+                $archetype,
+                $resolveNow,
+                $this->topicClient,
+                $this->wsHub,
+                $this->audit,
+                $actorAccountId,
+                $actorCharacterId,
+            );
+            $raid['_status'] = 201;
+
+            return $raid;
+        }, requiresAuth: false);
+
+        $r->add('GET', '/api/v1/world/regions', function (): array {
+            return ['regions' => $this->world->listRegions()];
+        }, requiresAuth: true);
+
+        // Audit Trail
+        $r->add('GET', '/api/v1/audit/events', function (ServerRequestInterface $req, array $p, array $auth): array {
+            if ($this->audit === null) {
+                return ['events' => []];
+            }
+
+            return ['events' => $this->audit->listEvents($auth['account_id'], $req->getQueryParams())];
+        }, requiresAuth: true);
+
+        // Live Server-Sent Events stream (browser / Activity proxy fallback for WebSocket)
+        $r->add('GET', '/api/v1/events/stream', function (ServerRequestInterface $req): ResponseInterface {
+            $q = $req->getQueryParams();
+            $topics = [];
+            if (isset($q['topics']) && is_string($q['topics'])) {
+                foreach (explode(',', $q['topics']) as $t) {
+                    $trimmed = trim($t);
+                    if ($trimmed !== '' && WebSocketHub::isValidTopic($trimmed)) {
+                        $topics[] = $trimmed;
+                    }
+                }
+            }
+            if ($topics === []) {
+                $topics = ['world'];
+            }
+
+            // One-shot mode (`?once=1`) for deterministic offline tests or HTTP polling clients
+            if (($q['once'] ?? '') === '1') {
+                $chunks = [WebSocketHub::formatSseEvent([
+                    'topic' => 'world',
+                    'event' => 'stream.connected',
+                    'payload' => ['topics' => $topics],
+                    'timestamp' => gmdate('c'),
+                ])];
+                foreach ($this->wsHub->recentEvents() as $ev) {
+                    if (in_array($ev['topic'], $topics, true)) {
+                        $chunks[] = WebSocketHub::formatSseEvent($ev);
+                    }
+                }
+
+                return new Response(
+                    200,
+                    [
+                        'Content-Type' => 'text/event-stream; charset=utf-8',
+                        'Cache-Control' => 'no-cache, no-store',
+                        'X-Accel-Buffering' => 'no',
+                    ],
+                    implode('', $chunks)
+                );
+            }
+
+            $stream = new ThroughStream();
+            $subId = 'sse:' . Uuid::v4();
+
+            $this->wsHub->register($subId, static function (array $envelope) use ($stream): void {
+                if ($stream->isWritable()) {
+                    $stream->write(WebSocketHub::formatSseEvent($envelope));
+                }
+            }, $topics);
+
+            $timer = Loop::addPeriodicTimer(15.0, static function () use ($stream): void {
+                if ($stream->isWritable()) {
+                    $stream->write(": keepalive\n\n");
+                }
+            });
+
+            $cleanup = function () use ($subId, $timer): void {
+                $this->wsHub->disconnect($subId);
+                Loop::cancelTimer($timer);
+            };
+            $stream->on('close', $cleanup);
+            $stream->on('error', $cleanup);
+
+            Loop::futureTick(static function () use ($stream, $topics): void {
+                if ($stream->isWritable()) {
+                    $stream->write(WebSocketHub::formatSseEvent([
+                        'topic' => 'world',
+                        'event' => 'stream.connected',
+                        'payload' => ['topics' => $topics],
+                        'timestamp' => gmdate('c'),
+                    ]));
+                }
+            });
+
+            return new Response(
+                200,
+                [
+                    'Content-Type' => 'text/event-stream; charset=utf-8',
+                    'Cache-Control' => 'no-cache, no-store',
+                    'Connection' => 'keep-alive',
+                    'X-Accel-Buffering' => 'no',
+                ],
+                $stream
+            );
         }, requiresAuth: true);
 
         // Market & Economy
@@ -630,31 +875,65 @@ final class GatewayApp
     }
 
     /**
-     * Authenticate via Bearer JWT or X-API-Key (fail-closed).
+     * Authenticate via Bearer JWT, X-API-Key, or `?token=<jwt>` (for WebSocket / EventSource clients) fail-closed.
      *
      * @return array{account_id: string, scopes: list<string>, auth_type: string, discord_id: ?string, byond_ckey: ?string}|null
      */
     private function authenticate(ServerRequestInterface $request): ?array
     {
-        $authHeader = $request->getHeaderLine('Authorization');
-        if ($authHeader !== '' && preg_match('/\ABearer\s+(\S+)\z/i', trim($authHeader), $m) === 1) {
-            $claims = $this->tokens->verifyToken($m[1]);
-            if ($claims !== null && !empty($claims['account_id'])) {
-                return [
-                    'account_id' => (string) $claims['account_id'],
-                    'scopes' => is_array($claims['scopes'] ?? null) ? array_map('strval', $claims['scopes']) : ['read', 'write'],
-                    'auth_type' => 'jwt',
-                    'discord_id' => isset($claims['discord_id']) ? (string) $claims['discord_id'] : null,
-                    'byond_ckey' => isset($claims['byond_ckey']) ? (string) $claims['byond_ckey'] : null,
-                ];
-            }
+        $headers = [
+            'authorization' => $request->getHeaderLine('Authorization'),
+            'x-api-key' => $request->getHeaderLine('X-API-Key'),
+        ];
 
-            return null;
+        return $this->authenticateHeadersAndQuery($headers, $request->getQueryParams());
+    }
+
+    /**
+     * Reusable authenticator for both PSR-7 HTTP requests and raw RFC 6455 WebSocket upgrades.
+     *
+     * @param array<string, string> $headers Lowercase header map
+     * @param array<string, mixed> $query Parsed query params
+     * @return array{account_id: string, scopes: list<string>, auth_type: string, discord_id: ?string, byond_ckey: ?string}|null
+     */
+    public function authenticateHeadersAndQuery(array $headers, array $query = []): ?array
+    {
+        $authHeader = (string) ($headers['authorization'] ?? '');
+        if ($authHeader !== '' && preg_match('/\ABearer\s+(\S+)\z/i', trim($authHeader), $m) === 1) {
+            return $this->verifyJwtAuth($m[1]);
         }
 
-        $apiKey = $request->getHeaderLine('X-API-Key');
+        $apiKey = (string) ($headers['x-api-key'] ?? '');
         if ($apiKey !== '') {
             return $this->accounts->authenticateApiKey($apiKey);
+        }
+
+        $queryToken = isset($query['token']) && is_string($query['token']) ? trim($query['token']) : '';
+        if ($queryToken !== '') {
+            if (str_starts_with($queryToken, 'ia_live_')) {
+                return $this->accounts->authenticateApiKey($queryToken);
+            }
+
+            return $this->verifyJwtAuth($queryToken);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{account_id: string, scopes: list<string>, auth_type: string, discord_id: ?string, byond_ckey: ?string}|null
+     */
+    private function verifyJwtAuth(string $jwt): ?array
+    {
+        $claims = $this->tokens->verifyToken($jwt);
+        if ($claims !== null && !empty($claims['account_id'])) {
+            return [
+                'account_id' => (string) $claims['account_id'],
+                'scopes' => is_array($claims['scopes'] ?? null) ? array_map('strval', $claims['scopes']) : ['read', 'write'],
+                'auth_type' => 'jwt',
+                'discord_id' => isset($claims['discord_id']) ? (string) $claims['discord_id'] : null,
+                'byond_ckey' => isset($claims['byond_ckey']) ? (string) $claims['byond_ckey'] : null,
+            ];
         }
 
         return null;

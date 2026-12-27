@@ -1,4 +1,4 @@
-// Shared JSON gamedata loader (materials, recipes, research_materials, buildings, species).
+// Shared JSON gamedata loader for all 10 data/gamedata/*.json catalogs.
 // Zero eager global list initializers: everything is built lazily on first use.
 
 var/global/datum/ia_gamedata/ia_gamedata_instance = null
@@ -16,6 +16,7 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 /datum/ia_gamedata
 	var/base_dir = "data/gamedata"
 	var/loaded = FALSE
+	// Phase 1 catalogs
 	var/list/materials = null
 	var/list/recipes = null
 	var/list/parents = null
@@ -27,6 +28,18 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	var/list/experimental_trial_spaces = null
 	var/list/buildings = null
 	var/list/species = null
+	// Phase 2-6 catalogs
+	var/list/consumables = null
+	var/list/housing_tiers = null
+	var/list/runes = null
+	var/list/instability_thresholds = null
+	var/list/raid_scaling = null
+	var/list/raid_archetypes = null
+	var/list/raid_templates = null
+	var/list/election_rules = null
+	var/list/offices = null
+	var/list/governance_policies = null
+	var/list/regions = null
 
 /datum/ia_gamedata/proc/read_json_file(filename)
 	var/path = "[base_dir]/[filename]"
@@ -73,6 +86,17 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	experimental_trial_spaces = list()
 	buildings = list()
 	species = list()
+	consumables = list()
+	housing_tiers = list()
+	runes = list()
+	instability_thresholds = list()
+	raid_scaling = list()
+	raid_archetypes = list()
+	raid_templates = list()
+	election_rules = list()
+	offices = list()
+	governance_policies = list()
+	regions = list()
 
 	var/list/mat_doc = read_json_file("materials.json")
 	if (islist(mat_doc) && islist(mat_doc["materials"]))
@@ -108,6 +132,42 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	if (islist(sp_doc) && islist(sp_doc["species"]))
 		species = sp_doc["species"]
 
+	var/list/con_doc = read_json_file("consumables.json")
+	if (islist(con_doc))
+		if (islist(con_doc["consumables"]))
+			consumables = con_doc["consumables"]
+		if (islist(con_doc["housing_tiers"]))
+			housing_tiers = con_doc["housing_tiers"]
+
+	var/list/rune_doc = read_json_file("runes.json")
+	if (islist(rune_doc))
+		if (islist(rune_doc["runes"]))
+			runes = rune_doc["runes"]
+		if (islist(rune_doc["instability_thresholds"]))
+			instability_thresholds = rune_doc["instability_thresholds"]
+
+	var/list/raid_doc = read_json_file("raids.json")
+	if (islist(raid_doc))
+		if (islist(raid_doc["scaling"]))
+			raid_scaling = raid_doc["scaling"]
+		if (islist(raid_doc["archetypes"]))
+			raid_archetypes = raid_doc["archetypes"]
+		if (islist(raid_doc["prep_and_repair_templates"]))
+			raid_templates = raid_doc["prep_and_repair_templates"]
+
+	var/list/gov_doc = read_json_file("governance.json")
+	if (islist(gov_doc))
+		if (islist(gov_doc["election_rules"]))
+			election_rules = gov_doc["election_rules"]
+		if (islist(gov_doc["offices"]))
+			offices = gov_doc["offices"]
+		if (islist(gov_doc["policies"]))
+			governance_policies = gov_doc["policies"]
+
+	var/list/reg_doc = read_json_file("regions.json")
+	if (islist(reg_doc) && islist(reg_doc["regions"]))
+		regions = reg_doc["regions"]
+
 	loaded = (length(materials) > 0 && length(recipes) > 0 && length(buildings) > 0 && length(species) > 0)
 	return loaded
 
@@ -137,6 +197,24 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 
 /datum/ia_gamedata/proc/species_def(id)
 	return islist(species) ? species[id] : null
+
+/datum/ia_gamedata/proc/consumable(id)
+	return islist(consumables) ? consumables[id] : null
+
+/datum/ia_gamedata/proc/housing_tier(id)
+	return islist(housing_tiers) ? housing_tiers[id] : null
+
+/datum/ia_gamedata/proc/rune_def(id)
+	return islist(runes) ? runes[id] : null
+
+/datum/ia_gamedata/proc/raid_archetype(id)
+	return islist(raid_archetypes) ? raid_archetypes[id] : null
+
+/datum/ia_gamedata/proc/office_def(id)
+	return islist(offices) ? offices[id] : null
+
+/datum/ia_gamedata/proc/region_def(id)
+	return islist(regions) ? regions[id] : null
 
 /datum/ia_gamedata/proc/quality_rank(tier)
 	if (!islist(quality_tiers))

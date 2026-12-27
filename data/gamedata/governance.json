@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "election_rules": {
+    "campaign_hours": 24,
+    "voting_hours": 48,
+    "min_voter_civic_wu": 10.0,
+    "quorum_min_votes": 1
+  },
+  "offices": {
+    "guildmaster_smith": {
+      "id": "guildmaster_smith",
+      "name": "Guildmaster of the Forge",
+      "sector_buff": {
+        "discipline": "smithing",
+        "efficiency_bonus": 0.08,
+        "quality_bonus": 0.05
+      },
+      "term_days": 14,
+      "min_prestige": 50,
+      "min_civic_wu": 30.0,
+      "powers": [
+        "building_priority",
+        "trade_regulation"
+      ],
+      "description": "Oversees metallurgical standards, industrial building priority, and forge supply regulations."
+    },
+    "high_arcanist": {
+      "id": "high_arcanist",
+      "name": "High Arcanist of the Chalice",
+      "sector_buff": {
+        "discipline": "arcanism",
+        "efficiency_bonus": 0.08,
+        "chalice_decay_reduction": 0.1
+      },
+      "term_days": 14,
+      "min_prestige": 60,
+      "min_civic_wu": 30.0,
+      "powers": [
+        "building_designation",
+        "building_priority"
+      ],
+      "description": "Directs Guild Sanctum research, Chalice stewardship, and frontier ward expansion."
+    },
+    "civic_steward": {
+      "id": "civic_steward",
+      "name": "Civic Steward",
+      "sector_buff": {
+        "discipline": "civic",
+        "efficiency_bonus": 0.05,
+        "stamina_regen_bonus": 0.05
+      },
+      "term_days": 14,
+      "min_prestige": 40,
+      "min_civic_wu": 25.0,
+      "powers": [
+        "tax_rate",
+        "building_priority",
+        "building_designation",
+        "trade_regulation"
+      ],
+      "description": "Custodian of the transparent Civic Treasury, bounded WU taxation, and municipal works."
+    },
+    "warden_marshal": {
+      "id": "warden_marshal",
+      "name": "Warden Marshal",
+      "sector_buff": {
+        "discipline": "masonry",
+        "efficiency_bonus": 0.1,
+        "raid_wall_mitigation": 0.12
+      },
+      "term_days": 14,
+      "min_prestige": 50,
+      "min_civic_wu": 30.0,
+      "powers": [
+        "building_priority",
+        "building_designation"
+      ],
+      "description": "Coordinates perimeter fortifications, raid preparation contracts, and breach recovery."
+    }
+  },
+  "policies": {
+    "tax_rate": {
+      "id": "tax_rate",
+      "aliases": ["set_tax_rate"],
+      "type": "float",
+      "min": 0.0,
+      "max": 0.25,
+      "default": 0.05,
+      "step": 0.01,
+      "description": "Fraction of newly minted Work Units routed into the transparent zone Civic Treasury (bounded 0% to 25%)."
+    },
+    "building_priority": {
+      "id": "building_priority",
+      "aliases": ["public_priority"],
+      "type": "enum",
+      "allowed_values": [
+        "balanced",
+        "defense",
+        "industry",
+        "research",
+        "housing",
+        "arcane"
+      ],
+      "default": "balanced",
+      "description": "Sets the public works priority multiplier for municipal construction and repair contracts."
+    },
+    "building_designation": {
+      "id": "building_designation",
+      "aliases": ["public_designation"],
+      "type": "enum",
+      "allowed_values": [
+        "public",
+        "guild_reserved",
+        "emergency_only"
+      ],
+      "default": "public",
+      "description": "Controls public access rules for designated settlement workshops and civic halls."
+    },
+    "trade_regulation": {
+      "id": "trade_regulation",
+      "aliases": ["market_regulation"],
+      "type": "enum",
+      "allowed_values": [
+        "open_market",
+        "strategic_reserve",
+        "research_subsidy"
+      ],
+      "default": "open_market",
+      "description": "Sets non-violent economic guidelines for market listings and strategic stockpile reserves."
+    }
+  }
+}

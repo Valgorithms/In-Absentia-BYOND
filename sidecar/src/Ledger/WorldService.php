@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace InAbsentia\Sidecar\Ledger;
 
+use InAbsentia\Sidecar\Bridge\TopicClient;
 use InAbsentia\Sidecar\Database\Uuid;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
+use InAbsentia\Sidecar\Realtime\WebSocketHub;
 use InAbsentia\Sidecar\Security\HttpException;
 use PDO;
 
@@ -334,6 +336,132 @@ final class WorldService
             'scaling_factors' => json_decode((string) $row['scaling_factors_json'], true) ?: [],
             'outcome' => json_decode((string) $row['outcome_json'], true) ?: [],
         ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listRaids(?string $zoneIdOrSlug = null): array
+    {
+        $sql = 'SELECT * FROM raids';
+        $params = [];
+        if ($zoneIdOrSlug !== null && $zoneIdOrSlug !== '') {
+            $z = $this->getZone($zoneIdOrSlug);
+            $sql .= ' WHERE zone_id = :zid';
+            $params['zid'] = $z['id'];
+        }
+        $sql .= ' ORDER BY scheduled_at DESC LIMIT 50';
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $out[] = [
+                'id' => (string) $row['id'],
+                'zone_id' => (string) $row['zone_id'],
+                'scheduled_at' => $row['scheduled_at'],
+                'status' => (string) $row['status'],
+                'threat_level' => (float) $row['threat_level'],
+                'scaling_factors' => json_decode((string) $row['scaling_factors_json'], true) ?: [],
+                'outcome' => json_decode((string) $row['outcome_json'], true) ?: [],
+                'resolved_at' => $row['resolved_at'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Trigger a Demonspawn Raid on a zone (admin/gateway-secret or zone office holder),
+     * dispatching ia_raid_trigger to BYOND, recording the raid row, and publishing WS/SSE events.
+     *
+     * @return array<string, mixed>
+     */
+    public function triggerRaid(
+        string $zoneIdOrSlug,
+        ?float $threatOverride,
+        ?string $archetype,
+        bool $resolveImmediately,
+        ?TopicClient $topicClient,
+        WebSocketHub $wsHub,
+        ?AuditService $audit = null,
+        ?string $actorAccountId = null,
+        ?string $actorCharacterId = null,
+    ): array {
+        $zone = $this->getZone($zoneIdOrSlug);
+        $zoneId = (string) $zone['id'];
+        $zoneSlug = (string) $zone['slug'];
+
+        $remote = $topicClient !== null
+            ? $topicClient->raidTrigger($zoneSlug, $threatOverride, $actorCharacterId ?? 'admin', $archetype, $resolveImmediately)
+            : [];
+
+        $raidId = (string) ($remote['raid_id'] ?? Uuid::v4());
+        $status = (string) ($remote['status'] ?? ($resolveImmediately ? 'resolved' : 'active'));
+        $threat = (float) ($remote['threat_score'] ?? ($threatOverride ?? 1.5));
+        $now = gmdate('c');
+
+        $ins = $this->pdo->prepare(
+            'INSERT INTO raids (id, zone_id, scheduled_at, status, threat_level, scaling_factors_json, outcome_json, resolved_at)
+             VALUES (:id, :zid, :sched, :st, :tl, :sf, :out, :res)'
+        );
+        $ins->execute([
+            'id' => $raidId,
+            'zid' => $zoneId,
+            'sched' => $now,
+            'st' => $status,
+            'tl' => $threat,
+            'sf' => json_encode([
+                'archetype' => $archetype,
+                'chalice_charge' => $zone['chalice']['mana_charge'],
+                'miasma_pressure' => $zone['chalice']['miasma_pressure'],
+            ], JSON_THROW_ON_ERROR),
+            'out' => json_encode($remote, JSON_THROW_ON_ERROR),
+            'res' => $status === 'resolved' ? $now : null,
+        ]);
+
+        $raid = [
+            'id' => $raidId,
+            'zone_id' => $zoneId,
+            'zone_slug' => $zoneSlug,
+            'status' => $status,
+            'threat_level' => $threat,
+            'outcome' => $remote,
+            'triggered_at' => $now,
+        ];
+
+        $eventName = $status === 'resolved' ? 'raid.resolved' : 'raid.started';
+        $this->recordWorldEvent($zoneId, $eventName, "Demonspawn raid {$status} in {$zone['name']} (threat {$threat}).", $raid);
+        $audit?->record($actorAccountId, $actorCharacterId, 'raid', $raidId, $eventName, null, $raid);
+        $wsHub->publish('zone:' . $zoneId, $eventName, $raid);
+        $wsHub->publish('world', $eventName, $raid);
+
+        return $raid;
+    }
+
+    /**
+     * List all regions from data/gamedata/regions.json merged with live zone telemetry where active.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listRegions(): array
+    {
+        $zonesBySlug = [];
+        foreach ($this->listZones() as $z) {
+            $zonesBySlug[$z['slug']] = $z;
+        }
+
+        $out = [];
+        foreach ($this->gamedata->regions() as $slug => $reg) {
+            $live = $zonesBySlug[(string) $slug] ?? null;
+            $out[] = array_merge($reg, [
+                'active' => $live !== null,
+                'live_zone' => $live,
+            ]);
+        }
+
+        return $out;
     }
 
     /**

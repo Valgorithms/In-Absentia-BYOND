@@ -1,4 +1,5 @@
-// civ13-core game hooks, storey helpers, persistent ruleset, and base tech level for In Absentia.
+// civ13-core game hooks, storey helpers, assets/free_view/voice/tickets/lifecycle adapters,
+// persistent ruleset, and strong-retention repositories for In Absentia.
 
 /atom/movable
 	var/ia_storey = 0
@@ -14,9 +15,18 @@
 
 /datum/core_hooks/in_absentia
 	var/world_key = "ironhaven"
+	var/saving = FALSE
+	var/loading = FALSE
+	var/tilted_clients = 0
 
 /datum/core_hooks/in_absentia/world_id()
 	return world_key
+
+/datum/core_hooks/in_absentia/save_in_progress()
+	return saving
+
+/datum/core_hooks/in_absentia/load_in_progress()
+	return loading
 
 /datum/core_hooks/in_absentia/storey_of(atom/movable/A)
 	return istype(A) ? (A.ia_storey || 0) : 0
@@ -28,6 +38,11 @@
 
 /datum/core_hooks/in_absentia/storey_floor_between(turf/T, storey)
 	return isturf(T) ? T.ia_has_floor_above(storey) : FALSE
+
+/datum/core_hooks/in_absentia/storey_connector(atom/A, atom/other)
+	if (istype(A, /obj/structure/ia_stairs))
+		return TRUE
+	return FALSE
 
 /datum/core_hooks/in_absentia/storeys_in_use()
 	return TRUE
@@ -61,6 +76,82 @@
 
 /datum/core_hooks/in_absentia/env_cell_sealed(turf/T, storey = 0)
 	return isturf(T) ? T.density : TRUE
+
+// --- 2.5D Free View hooks (core/modules/free_view/) ------------------------
+
+/datum/core_hooks/in_absentia/free_view_new_view(client/C)
+	return new /datum/free_view(C)
+
+/datum/core_hooks/in_absentia/free_view_on_tilt_changed(client/C, on)
+	tilted_clients = max(0, tilted_clients + (on ? 1 : -1))
+
+// --- Asset Streaming hooks (forward-compatible with civ13-core assets module) ---
+
+/datum/core_hooks/in_absentia/proc/asset_manifest_path()
+	return "tools/assets/packs.json"
+
+/datum/core_hooks/in_absentia/proc/asset_preload_policy()
+	return 1
+
+/datum/core_hooks/in_absentia/proc/asset_client_context(C)
+	return list(
+		"region" = world_key,
+		"ruleset" = round_rules().current ? round_rules().current.id : "in_absentia_persistent",
+		"zone" = "ironhaven",
+		"tech_level" = "renaissance",
+	)
+
+// --- Discord Voice & Tickets adapters (core/modules/discord/) --------------
+
+/datum/discord_voice/in_absentia
+	enable_voice_controls = TRUE
+
+/datum/discord_voice/in_absentia/can_speak(mob/M)
+	if (istype(M, /mob/living/ia_citizen))
+		var/mob/living/ia_citizen/C = M
+		return C.alive && !QDELETED(C)
+	return ismob(M)
+
+/datum/discord_voice/in_absentia/can_hear(mob/M)
+	return ismob(M) && !QDELETED(M)
+
+/datum/discord_voice/in_absentia/team_of(mob/M)
+	if (istype(M, /mob/living/ia_citizen))
+		var/mob/living/ia_citizen/C = M
+		return C.zone_id || "ironhaven"
+	return "ironhaven"
+
+/datum/discord_voice/in_absentia/roster_world()
+	return core_hooks().world_id()
+
+/datum/discord_tickets/in_absentia
+	var/list/notified = null
+
+/datum/discord_tickets/in_absentia/round_id()
+	return "ia-[core_hooks().world_id()]"
+
+/datum/discord_tickets/in_absentia/staff_online()
+	return 1
+
+/datum/discord_tickets/in_absentia/notify_player(ckey, message)
+	LAZYADD(notified, "[ckey]: [message]")
+	core_hooks().log_core("TICKET_NOTIFY [ckey]: [message]")
+
+// --- Host Lifecycle adapter (core/modules/host/host_lifecycle.dm) ----------
+
+/datum/host_lifecycle/in_absentia/save_generation()
+	return ia_persistence().generation
+
+/datum/host_lifecycle/in_absentia/save_for_stop(operation)
+	var/list/res = ia_persistence().save_world(null, "host_shutdown:[operation]")
+	return islist(res) && res["saved"] ? TRUE : FALSE
+
+/datum/host_lifecycle/in_absentia/status_extra(list/state)
+	state["map"] = "Ironhaven Core"
+	state["save_generation"] = save_generation()
+	state["zones"] = ia_zones_repo().count()
+	state["characters"] = repository("characters").count()
+	state["contracts"] = ia_contracts_repo().count()
 
 // Base tech level so tech_levels() scopes initialize cleanly on Renaissance Kingdom.
 /datum/tech_level/ia_renaissance

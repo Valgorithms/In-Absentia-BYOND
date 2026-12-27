@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "base_url": "https://cdn.in-absentia.invalid/assets",
+  "starter_pack": "ironhaven_base",
+  "pack_subdir": "packs",
+  "ui_subdir": "ui",
+  "max_pack_bytes": 10485760,
+  "packs": {
+    "ironhaven_base": {
+      "include": [
+        "icons/ia_turfs.dmi",
+        "icons/ia_structures.dmi",
+        "icons/ia_mobs.dmi",
+        "icons/ia_items.dmi"
+      ],
+      "priority": 100,
+      "keep_time": -1,
+      "selectors": {
+        "regions": [
+          "ironhaven"
+        ]
+      }
+    },
+    "frontier_reclamation": {
+      "include": [
+        "icons/ia_turfs.dmi",
+        "icons/ia_structures.dmi"
+      ],
+      "priority": 60,
+      "keep_time": 600,
+      "selectors": {
+        "regions": [
+          "ashen_frontier",
+          "mithril_deep"
+        ],
+        "zones": [
+          "frontier",
+          "miasma"
+        ]
+      }
+    }
+  },
+  "ui_groups": {
+    "activity_panel": {
+      "files": {
+        "ia_panel.js": "activity-plugin/public/ia_panel.js",
+        "ia_panel.css": "activity-plugin/public/ia_panel.css"
+      }
+    },
+    "wiki_theme": {
+      "files": {
+        "in-absentia.css": "wiki/theme/in-absentia.css",
+        "in-absentia.js": "wiki/theme/in-absentia.js"
+      }
+    }
+  }
+}

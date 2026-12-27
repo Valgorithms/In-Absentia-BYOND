@@ -1,8 +1,64 @@
-// Three-path Research Engine:
+// Three-path Research Engine + Variant Discovery + Formal Teaching (TEACH_KNOWLEDGE):
 // 1. Deconstruction Research (Analysis Bench -> quality & expertise scaled drops)
 // 2. Experimental Trials (parameter space evaluation against hidden_solution + Research Journal)
 // 3. Passive Research Material Drops on crafting completion
-// Plus Knowledge Completion (handled cleanly via contract_datum.dm -> tech_levels() char+account).
+// 4. Variant Discovery (ENCOUNTER, RESEARCH_CLUE, EXPERTISE, CROSS_POLLINATION)
+// 5. Knowledge Completion & Formal Teaching contracts updating char:<id> and account:<id>.
+
+/mob/living/ia_citizen
+	var/list/discovered_variants = null
+
+/// Records discovery of a recipe variant for citizen C via ENCOUNTER, RESEARCH_CLUE, EXPERTISE, or CROSS_POLLINATION.
+/proc/ia_discover_variant(mob/living/ia_citizen/C, variant_id, via = IA_DISCOVER_ENCOUNTER)
+	if (!istype(C) || QDELETED(C) || !istext(variant_id) || !length(variant_id))
+		return FALSE
+	LAZYINITLIST(C.discovered_variants)
+	if (variant_id in C.discovered_variants)
+		return FALSE
+	C.discovered_variants[variant_id] = list(
+		"variant_id" = variant_id,
+		"via" = via,
+		"discovered_at" = world.realtime,
+	)
+	ia_event_bridge().emit_event("research.discovery", "discover:[C.ia_char_id]:[variant_id]", list(
+		"character_id" = C.ia_char_id,
+		"variant_id" = variant_id,
+		"via" = via,
+	))
+	return TRUE
+
+/// Checks whether citizen C's discipline expertise reveals hidden variants (EXPERTISE channel).
+/proc/ia_check_expertise_discoveries(mob/living/ia_citizen/C, discipline)
+	if (!istype(C) || QDELETED(C))
+		return list()
+	var/list/newly = list()
+	var/exp = C.get_expertise(discipline)
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	for (var/rec_id in GD.recipes)
+		var/list/rec = GD.recipes[rec_id]
+		if (!islist(rec) || rec["discipline"] != discipline)
+			continue
+		var/threshold = max(10, round((rec["difficulty"] || 20) * 0.5))
+		if (exp >= threshold && ia_discover_variant(C, rec_id, IA_DISCOVER_EXPERTISE))
+			newly += rec_id
+	return newly
+
+/// Cross-pollination: learning a variant reveals sibling variants under the same parent Knowledge.
+/proc/ia_cross_pollinate_variants(mob/living/ia_citizen/C, learned_variant_id)
+	if (!istype(C) || QDELETED(C))
+		return list()
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	var/list/rec = GD.recipe(learned_variant_id)
+	if (!islist(rec) || !rec["parent_knowledge"])
+		return list()
+	var/list/parent = GD.parent_knowledge(rec["parent_knowledge"])
+	if (!islist(parent) || !islist(parent["variants"]))
+		return list()
+	var/list/newly = list()
+	for (var/sib in parent["variants"])
+		if (sib != learned_variant_id && ia_discover_variant(C, sib, IA_DISCOVER_CROSS_POLLINATION))
+			newly += sib
+	return newly
 
 /proc/ia_spawn_research_drop(res_id, qty, mob/living/ia_citizen/owner, obj/structure/ia_stockpile/S)
 	qty = max(1, round(qty))
@@ -25,6 +81,8 @@
 	var/list/tbl = GD.deconstruction_table(C.target_knowledge)
 	if (!islist(tbl) || !islist(tbl["drops"]))
 		return drops_out
+	if (owner && C.target_knowledge)
+		ia_discover_variant(owner, C.target_knowledge, IA_DISCOVER_ENCOUNTER)
 	var/q_mult = GD.quality_multiplier(C.output_quality || IA_QUALITY_FINE)
 	var/exp_val = istype(owner) ? owner.get_expertise(C.discipline) : 0
 	var/exp_mult = 1.0 + clamp(exp_val * 0.02, 0, 1.5)
@@ -58,6 +116,8 @@
 			drops_out += list(list("research_material_id" = res_id, "quantity" = 1))
 			if (force_drop)
 				break
+	if (owner)
+		ia_check_expertise_discoveries(owner, C.discipline)
 	return drops_out
 
 /// Evaluates an Experimental Research Trial against research_materials.json hidden parameter space.
@@ -119,14 +179,11 @@
 	var/list/solution = space["hidden_solution"]
 	var/matches = 0
 	var/total = 0
-	var/list/mismatched_keys = list()
 	if (islist(solution))
 		for (var/param_key in solution)
 			total++
 			if ("[submitted_params[param_key]]" == "[solution[param_key]]")
 				matches++
-			else
-				mismatched_keys += param_key
 
 	var/list/outcomes = space["outcomes"]
 	var/tier = "miss"
@@ -150,6 +207,9 @@
 				var/qty = isnum(rw["quantity"]) ? rw["quantity"] : 1
 				ia_spawn_research_drop(res_id, qty, researcher, S)
 				drops_out += list(list("research_material_id" = res_id, "quantity" = qty))
+
+	if (tier == "close_match" || tier == "partial_match")
+		ia_discover_variant(researcher, C.target_knowledge, IA_DISCOVER_RESEARCH_CLUE)
 
 	researcher.add_expertise(disc, tier == "close_match" ? 1.5 : (tier == "partial_match" ? 0.75 : 0.25))
 

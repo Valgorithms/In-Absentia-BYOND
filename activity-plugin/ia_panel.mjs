@@ -18,7 +18,11 @@
  * - Fail-closed if unauthenticated, uninvited, or gateway URL/secret is missing or invalid.
  * - Loopback-only Gateway URLs by default (`127.0.0.1`, `localhost`, `[::1]`) to prevent SSRF.
  * - Never exposes `gateway_secret` or Gateway JWT tokens to the browser.
- * - Strictly allowlists `/api/v1/*` proxy routes (never proxies `/api/v1/auth/*` or `/internal/*`).
+ * - Strictly allowlists `/api/v1/*` proxy routes (never proxies `/api/v1/auth/*`,
+ *   `/api/v1/world/raids/trigger`, or `/internal/*`).
+ * - Authenticated SSE proxy (`/api/ia/stream`, `/api/hotel/ia/stream`) forwarding Gateway
+ *   `GET /api/v1/events/stream` with zero secrets exposed and immediate upstream abort on
+ *   browser disconnect.
  */
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -39,10 +43,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, 'public');
 const DISCORD_ID_RE = /^[1-9]\d{16,19}$/;
 const SAFE_SEGMENT = '[A-Za-z0-9_.:-]{1,128}';
+const GAMEDATA_CATALOGS = '(?:materials|recipes|research-materials|buildings|species|consumables|runes|raids|governance|regions)';
 const MAX_REQUEST_BODY = 64 * 1024;
 const MAX_RESPONSE_BODY = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_TOKEN_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_HOTEL_SSE_HOLD_MS = 1500;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 const STRIP_UPSTREAM_HEADERS = new Set([
@@ -58,11 +64,13 @@ const STRIP_UPSTREAM_HEADERS = new Set([
  * Strictly allowlisted routes mapped from `/api/ia/<path>` (or `/api/hotel/ia/<path>`)
  * to the ReactPHP Gateway `/api/v1/<path>`.
  *
- * Auth routes (`/auth/*`) and internal webhooks (`/internal/*`) are intentionally excluded.
+ * Auth routes (`/auth/*`), internal webhooks (`/internal/*`), and admin-only raid triggers
+ * (`/world/raids/trigger`) are intentionally excluded.
  */
 const ALLOWED_ROUTES = [
-  // Health
+  // Health & Gamedata catalogs
   { methods: ['GET'], pattern: /^\/health$/ },
+  { methods: ['GET'], pattern: new RegExp(`^/gamedata/${GAMEDATA_CATALOGS}$`) },
 
   // Account & Legacy
   { methods: ['GET'], pattern: /^\/account$/ },
@@ -70,22 +78,27 @@ const ALLOWED_ROUTES = [
   { methods: ['GET'], pattern: /^\/account\/knowledge-library$/ },
   { methods: ['GET'], pattern: /^\/account\/characters$/ },
 
-  // Characters
+  // Characters (Phase 1 + Phase 2-6: consume, transfer, discoveries)
   { methods: ['GET', 'POST'], pattern: /^\/characters$/ },
   { methods: ['GET', 'DELETE'], pattern: new RegExp(`^/characters/${SAFE_SEGMENT}$`) },
   {
     methods: ['GET'],
     pattern: new RegExp(
-      `^/characters/${SAFE_SEGMENT}/(?:stats|expertise|knowledge|inventory|contracts|wallet|research-journal|research-discoveries)$`,
+      `^/characters/${SAFE_SEGMENT}/(?:stats|expertise|knowledge|inventory|contracts|wallet|research-journal|research-discoveries|discoveries)$`,
     ),
   },
   {
     methods: ['GET'],
     pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/research-journal/${SAFE_SEGMENT}$`),
   },
+  {
+    methods: ['POST'],
+    pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/(?:consume|transfer)$`),
+  },
 
-  // Contracts
+  // Contracts (Phase 1 + Phase 2-6: artifice, teach, reclaim)
   { methods: ['GET', 'POST'], pattern: /^\/contracts$/ },
+  { methods: ['POST'], pattern: /^\/contracts\/(?:artifice|teach|reclaim)$/ },
   { methods: ['GET', 'PATCH', 'DELETE'], pattern: new RegExp(`^/contracts/${SAFE_SEGMENT}$`) },
   {
     methods: ['GET'],
@@ -113,8 +126,8 @@ const ALLOWED_ROUTES = [
   { methods: ['GET'], pattern: new RegExp(`^/knowledge/${SAFE_SEGMENT}$`) },
   { methods: ['GET'], pattern: new RegExp(`^/knowledge/${SAFE_SEGMENT}/research-paths$`) },
 
-  // World, Chalice, Mana, Treasury, Raids
-  { methods: ['GET'], pattern: /^\/world\/(?:time|zones|events)$/ },
+  // World, Chalice, Mana, Treasury, Raids, Regions
+  { methods: ['GET'], pattern: /^\/world\/(?:time|zones|events|raids|regions)$/ },
   { methods: ['GET'], pattern: /^\/world\/raids\/next$/ },
   { methods: ['GET'], pattern: new RegExp(`^/world/zones/${SAFE_SEGMENT}$`) },
   {
@@ -130,9 +143,12 @@ const ALLOWED_ROUTES = [
   { methods: ['GET'], pattern: /^\/economy\/stats$/ },
 
   // Governance
-  { methods: ['GET'], pattern: /^\/governance\/(?:offices|elections|policies)$/ },
+  { methods: ['GET'], pattern: /^\/governance\/(?:offices|elections)$/ },
+  { methods: ['GET', 'POST'], pattern: /^\/governance\/policies$/ },
   { methods: ['POST'], pattern: new RegExp(`^/governance/elections/${SAFE_SEGMENT}/vote$`) },
-  { methods: ['POST'], pattern: /^\/governance\/policies$/ },
+
+  // Audit Log
+  { methods: ['GET'], pattern: /^\/audit\/events$/ },
 ];
 
 /**
@@ -244,17 +260,28 @@ export function matchAllowedRoute(method, subPath) {
   }
 
   const upper = method.toUpperCase();
-  if (subPath === '/auth' || subPath.startsWith('/auth/') || subPath === '/internal' || subPath.startsWith('/internal/')) {
+  if (
+    subPath === '/auth'
+    || subPath.startsWith('/auth/')
+    || subPath === '/internal'
+    || subPath.startsWith('/internal/')
+    || subPath === '/world/raids/trigger'
+  ) {
     return { blocked: true };
   }
 
+  const allowedMethods = new Set();
   for (const rule of ALLOWED_ROUTES) {
     if (rule.pattern.test(subPath)) {
-      if (!rule.methods.includes(upper)) {
-        return { methodNotAllowed: true, allowed: rule.methods };
+      if (rule.methods.includes(upper)) {
+        return { method: upper, subPath };
       }
-      return { method: upper, subPath };
+      for (const m of rule.methods) allowedMethods.add(m);
     }
+  }
+
+  if (allowedMethods.size > 0) {
+    return { methodNotAllowed: true, allowed: [...allowedMethods] };
   }
 
   return null;
@@ -275,6 +302,39 @@ function sanitizeUpstreamPayload(value) {
     out[k] = sanitizeUpstreamPayload(v);
   }
   return out;
+}
+
+/**
+ * Sanitizes a single SSE text chunk so JSON `data:` lines can never leak secrets.
+ */
+function sanitizeSseChunk(chunk) {
+  const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+  return text.split('\n').map(line => {
+    if (!line.startsWith('data:')) return line;
+    const raw = line.slice(5).trim();
+    if (!raw || (!raw.startsWith('{') && !raw.startsWith('['))) return line;
+    try {
+      const parsed = JSON.parse(raw);
+      return `data: ${JSON.stringify(sanitizeUpstreamPayload(parsed))}`;
+    } catch {
+      return line;
+    }
+  }).join('\n');
+}
+
+function buildSafeQuery(searchParams) {
+  const queryPairs = [];
+  if (searchParams && typeof searchParams.entries === 'function') {
+    for (const [k, v] of searchParams.entries()) {
+      if (typeof k === 'string' && typeof v === 'string' && k.length <= 64 && v.length <= 256) {
+        // Never allow browser-supplied auth tokens in query strings
+        const lower = k.toLowerCase();
+        if (lower === 'token' || lower === 'api_key' || lower === 'gateway_secret' || lower === 'authorization') continue;
+        queryPairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+      }
+    }
+  }
+  return queryPairs.length ? `?${queryPairs.join('&')}` : '';
 }
 
 /**
@@ -328,14 +388,68 @@ function defaultHttpRequest(targetUrl, { method = 'GET', headers = {}, body = nu
 }
 
 /**
+ * Opens a streaming loopback HTTP/HTTPS GET connection to the Gateway's SSE endpoint.
+ * Resolves with `{ status, headers, stream, abort }` once response headers arrive.
+ */
+function defaultOpenStream(targetUrl, { headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(targetUrl);
+    const client = url.protocol === 'https:' ? https : http;
+    let settled = false;
+    const req = client.request(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        ...headers,
+      },
+    }, res => {
+      if (settled) {
+        res.destroy();
+        return;
+      }
+      settled = true;
+      clearTimeout(connectTimer);
+      resolve({
+        status: res.statusCode ?? 502,
+        headers: res.headers,
+        stream: res,
+        abort: () => {
+          res.destroy();
+          req.destroy();
+        },
+      });
+    });
+
+    const connectTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        req.destroy(new Error('Gateway SSE connect timed out.'));
+      }
+    }, timeoutMs);
+
+    req.on('error', err => {
+      clearTimeout(connectTimer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    req.end();
+  });
+}
+
+/**
  * Authenticated proxy bridging verified Discord Activity users to the In Absentia ReactPHP Gateway.
  */
 export class IaGatewayProxy {
   constructor(options = {}) {
     this.config = options.validatedConfig ?? resolveGatewayConfig(options, options.groupRoot ?? null);
     this.requestImpl = options.httpRequest ?? defaultHttpRequest;
+    this.openStreamImpl = options.openStream ?? defaultOpenStream;
     this.timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
     this.tokenTtlMs = Number.isFinite(options.tokenTtlMs) && options.tokenTtlMs > 0 ? options.tokenTtlMs : DEFAULT_TOKEN_TTL_MS;
+    this.hotelSseHoldMs = Number.isFinite(options.hotelSseHoldMs) && options.hotelSseHoldMs > 0 ? options.hotelSseHoldMs : DEFAULT_HOTEL_SSE_HOLD_MS;
     this.now = options.now ?? (() => Date.now());
     this.tokens = new Map(); // discord_id -> { token, expiresAt }
   }
@@ -382,7 +496,7 @@ export class IaGatewayProxy {
   }
 
   /**
-   * Handles one authenticated API call for `discordId` at `subPath` (e.g. `/contracts`).
+   * Handles one authenticated JSON API call for `discordId` at `subPath` (e.g. `/contracts`).
    * Returns `[statusCode, responseBody]`.
    */
   async handle(discordId, method, subPath, searchParams, readBodyFn) {
@@ -395,6 +509,7 @@ export class IaGatewayProxy {
         ok: this.configured,
         configured: this.configured,
         discord_id: discordId,
+        stream_supported: true,
       }];
     }
 
@@ -432,15 +547,7 @@ export class IaGatewayProxy {
       }
     }
 
-    const queryPairs = [];
-    if (searchParams && typeof searchParams.entries === 'function') {
-      for (const [k, v] of searchParams.entries()) {
-        if (typeof k === 'string' && typeof v === 'string' && k.length <= 64 && v.length <= 256) {
-          queryPairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
-        }
-      }
-    }
-    const qs = queryPairs.length ? `?${queryPairs.join('&')}` : '';
+    const qs = buildSafeQuery(searchParams);
     const targetUrl = `${this.config.gatewayUrl}/api/v1${matched.subPath}${qs}`;
 
     try {
@@ -467,6 +574,162 @@ export class IaGatewayProxy {
     }
   }
 
+  /**
+   * Opens an authenticated SSE stream against Gateway `GET /api/v1/events/stream` and pipes
+   * sanitized SSE events directly to `res`, aborting the upstream Gateway request immediately
+   * if the browser client disconnects.
+   */
+  async streamEvents(discordId, searchParams, req, res) {
+    if (!DISCORD_ID_RE.test(String(discordId ?? ''))) {
+      return sendJson(res, 401, { error: 'signed_out', message: 'Sign in with Discord to stream In Absentia events.' });
+    }
+    if (!this.configured) {
+      return sendJson(res, 503, { error: 'gateway_unconfigured', message: this.config.reason || 'In Absentia gateway is not configured.' });
+    }
+
+    const qs = buildSafeQuery(searchParams);
+    const targetUrl = `${this.config.gatewayUrl}/api/v1/events/stream${qs}`;
+    const lastEventId = typeof req?.headers?.['last-event-id'] === 'string' && req.headers['last-event-id'].length <= 128
+      ? req.headers['last-event-id'].replace(/[\r\n]/g, '')
+      : null;
+
+    const openWithToken = async token => this.openStreamImpl(targetUrl, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Discord-User-Id': discordId,
+        ...(lastEventId ? { 'Last-Event-ID': lastEventId } : {}),
+      },
+      timeoutMs: this.timeoutMs,
+    });
+
+    let upstream;
+    try {
+      let token = await this.#getBearerToken(discordId);
+      upstream = await openWithToken(token);
+      if (upstream.status === 401) {
+        upstream.abort();
+        this.clearToken(discordId);
+        token = await this.#getBearerToken(discordId, { forceRefresh: true });
+        upstream = await openWithToken(token);
+      }
+    } catch (err) {
+      if (err?.code === 'exchange_failed') {
+        return sendJson(res, 502, { error: 'gateway_auth_failed', message: 'Could not establish a stream session with the In Absentia gateway.' });
+      }
+      return sendJson(res, 502, { error: 'gateway_unreachable', message: 'In Absentia event stream is unreachable right now.' });
+    }
+
+    if (upstream.status < 200 || upstream.status >= 300) {
+      upstream.abort();
+      return sendJson(res, upstream.status === 403 ? 403 : 502, {
+        error: 'stream_unavailable',
+        message: 'In Absentia event stream is unavailable.',
+      });
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    });
+    res.write('retry: 3000\n\n');
+
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      upstream.abort();
+      if (!res.writableEnded) res.end();
+    };
+
+    req?.on?.('close', cleanup);
+    res?.on?.('close', cleanup);
+
+    upstream.stream.on('data', chunk => {
+      if (closed || res.writableEnded) return;
+      res.write(sanitizeSseChunk(chunk));
+    });
+    upstream.stream.on('end', () => {
+      if (!closed) {
+        closed = true;
+        if (!res.writableEnded) res.end();
+      }
+    });
+    upstream.stream.on('error', () => {
+      cleanup();
+    });
+  }
+
+  /**
+   * Collects an SSE burst for unmodified `server.mjs`'s `Hotel.answer()` contract (where
+   * `server.mjs` calls `send(req, res, status, body, type, cacheControl)` after `answer()`).
+   * Aborts upstream immediately on client disconnect or once an SSE frame arrives.
+   */
+  async pollStreamBurst(discordId, searchParams, clientRes = null) {
+    if (!DISCORD_ID_RE.test(String(discordId ?? ''))) {
+      return [401, { error: 'signed_out', message: 'Sign in with Discord to stream In Absentia events.' }];
+    }
+    if (!this.configured) {
+      return [503, { error: 'gateway_unconfigured', message: this.config.reason || 'In Absentia gateway is not configured.' }];
+    }
+
+    const qs = buildSafeQuery(searchParams);
+    const targetUrl = `${this.config.gatewayUrl}/api/v1/events/stream${qs}`;
+    let upstream;
+    try {
+      let token = await this.#getBearerToken(discordId);
+      upstream = await this.openStreamImpl(targetUrl, {
+        headers: { Authorization: `Bearer ${token}`, 'X-Discord-User-Id': discordId },
+        timeoutMs: this.timeoutMs,
+      });
+      if (upstream.status === 401) {
+        upstream.abort();
+        this.clearToken(discordId);
+        token = await this.#getBearerToken(discordId, { forceRefresh: true });
+        upstream = await this.openStreamImpl(targetUrl, {
+          headers: { Authorization: `Bearer ${token}`, 'X-Discord-User-Id': discordId },
+          timeoutMs: this.timeoutMs,
+        });
+      }
+    } catch (err) {
+      if (err?.code === 'exchange_failed') {
+        return [502, { error: 'gateway_auth_failed', message: 'Could not establish a stream session with the In Absentia gateway.' }];
+      }
+      return [502, { error: 'gateway_unreachable', message: 'In Absentia event stream is unreachable right now.' }];
+    }
+
+    if (upstream.status < 200 || upstream.status >= 300) {
+      upstream.abort();
+      return [502, { error: 'stream_unavailable', message: 'In Absentia event stream is unavailable.' }];
+    }
+
+    const payload = await new Promise(resolve => {
+      let text = 'retry: 3000\n\n';
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clientRes?.off?.('close', finish);
+        upstream.abort();
+        resolve(text);
+      };
+      const timer = setTimeout(finish, this.hotelSseHoldMs);
+      clientRes?.on?.('close', finish);
+      upstream.stream.on('data', chunk => {
+        text += sanitizeSseChunk(chunk);
+        if (text.includes('\n\n') && text.length > 16) finish();
+      });
+      upstream.stream.on('end', finish);
+      upstream.stream.on('error', finish);
+    });
+
+    return [200, Buffer.from(payload, 'utf8'), 'text/event-stream; charset=utf-8', 'no-cache, no-transform'];
+  }
+
   async #forward(targetUrl, method, token, discordId, body) {
     const headers = {
       Authorization: `Bearer ${token}`,
@@ -485,7 +748,8 @@ export class IaGatewayProxy {
  * `Hotel`-compatible adapter so unmodified `core/tools/discord_activity/server.mjs` can load
  * `ia_panel.mjs` directly via `"hotel_module": "./activity-plugin/ia_panel.mjs"`.
  *
- * Routes `/api/hotel/ia/*` -> `IaGatewayProxy.handle(user, ...)`.
+ * Routes `/api/hotel/ia/*` -> `IaGatewayProxy.handle(user, ...)` and `/api/hotel/ia/stream`
+ * -> `IaGatewayProxy.pollStreamBurst(user, ...)`.
  */
 export class Hotel {
   constructor(game, files, land, root, options = {}) {
@@ -497,7 +761,7 @@ export class Hotel {
     this.proxy = new IaGatewayProxy({ ...options, groupRoot });
   }
 
-  async answer(user, method, url, readBody) {
+  async answer(user, method, url, readBody, res) {
     const prefix = '/api/hotel/ia';
     if (url.pathname === prefix) {
       return this.proxy.handle(user, method, '/status', url.searchParams, readBody);
@@ -506,6 +770,12 @@ export class Hotel {
       return [404, { error: 'not_found', message: 'Unknown In Absentia plugin route.' }];
     }
     const subPath = url.pathname.slice(prefix.length);
+    if (subPath === '/stream') {
+      if (String(method).toUpperCase() !== 'GET') {
+        return [405, { error: 'method_not_allowed', message: 'Allowed methods: GET' }];
+      }
+      return this.proxy.pollStreamBurst(user, url.searchParams, res);
+    }
     return this.proxy.handle(user, method, subPath, url.searchParams, readBody);
   }
 }
@@ -650,8 +920,9 @@ export function stripSensitiveHeaders(headers = {}) {
 }
 
 /**
- * Mounts `/api/ia/*` (and static `/ia_panel.js`, `/ia_panel.css` fallback) onto an app
- * created by `core/tools/discord_activity/server.mjs`'s `createApp()`, with zero edits to `core/`.
+ * Mounts `/api/ia/*`, `/api/ia/stream`, and `/api/hotel/ia/stream` (plus static `/ia_panel.js`
+ * and `/ia_panel.css` fallback) onto an app created by `core/tools/discord_activity/server.mjs`'s
+ * `createApp()`, with zero edits to `core/`.
  */
 export function mountIaPanel(app, options = {}) {
   if (!app?.server || !app?.config) {
@@ -665,8 +936,10 @@ export function mountIaPanel(app, options = {}) {
     allowRemoteGateway: options.allowRemoteGateway === true,
     groupRoot: app.config.group_root ?? null,
     httpRequest: options.httpRequest,
+    openStream: options.openStream,
     timeoutMs: options.timeoutMs,
     tokenTtlMs: options.tokenTtlMs,
+    hotelSseHoldMs: options.hotelSseHoldMs,
     now: options.now,
   });
 
@@ -711,6 +984,22 @@ export function mountIaPanel(app, options = {}) {
     if (req.method === 'GET' && url.pathname === '/ia_panel.css') {
       return serveStaticAsset(res, 'ia_panel.css', 'text/css; charset=utf-8').catch(() => {
         if (!res.headersSent) sendJson(res, 404, { error: 'not_found' });
+      });
+    }
+
+    if (url.pathname === '/api/ia/stream' || url.pathname === '/api/hotel/ia/stream') {
+      if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
+        return sendJson(res, 405, { error: 'method_not_allowed', message: 'Allowed methods: GET' });
+      }
+      return (async () => {
+        const auth = await authenticateActivityRequest(req, app.config, pubKey, origListener);
+        if (!auth.ok) {
+          return sendJson(res, auth.status, auth.body);
+        }
+        await proxy.streamEvents(auth.user, url.searchParams, req, res);
+      })().catch(err => {
+        console.error('IA stream request failed:', err?.message ?? err);
+        if (!res.headersSent) sendJson(res, 500, { error: 'failed', message: 'Event stream failed.' });
       });
     }
 

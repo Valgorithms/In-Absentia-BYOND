@@ -10,23 +10,49 @@ permissions:
 
 jobs:
   byond_linux:
-    name: BYOND Compile, Smoke & Ratchets (Linux)
+    name: BYOND Compile, Smoke, Ratchets & Live E2E (Linux)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
-      - name: Validate shared gamedata JSON
+      - name: Validate all 10 shared gamedata JSON catalogs & operational configs
         run: |
           python3 -c '
-          import glob, json, sys
+          import glob, json, pathlib
           files = sorted(glob.glob("data/gamedata/*.json"))
-          assert len(files) >= 5, f"Expected >=5 gamedata files, found {files}"
+          assert len(files) == 10, f"Expected 10 gamedata files, found {len(files)}: {files}"
+          data = {}
           for path in files:
-              data = json.load(open(path, encoding="utf-8"))
-              assert data.get("schema_version") == 1, f"{path}: missing schema_version=1"
+              obj = json.load(open(path, encoding="utf-8"))
+              assert obj.get("schema_version") == 1, f"{path}: missing schema_version=1"
+              data[pathlib.Path(path).stem] = obj
               print(f"OK {path}")
+          mats = data["materials"]["materials"]
+          recs = data["recipes"]["recipes"]
+          res  = data["research_materials"]["research_materials"]
+          blds = data["buildings"]["buildings"]
+          for rid, r in recs.items():
+              for m in r["materials"]:
+                  assert m in mats, f"{rid}: unknown material {m}"
+              for rm in r["research_materials_needed"]:
+                  assert rm in res, f"{rid}: unknown research_material {rm}"
+              for infra in r["infrastructure"]:
+                  if infra.get("type") == "building":
+                      assert infra["building_type"] in blds, f"{rid}: unknown building {infra[\"building_type\"]}"
+          for ruid, ru in data["runes"]["runes"].items():
+              assert ru["required_knowledge"] in recs, f"rune {ruid}: unknown knowledge"
+              for m in ru["required_materials"]:
+                  assert m in mats, f"rune {ruid}: unknown material {m}"
+          for aid, a in data["raids"]["archetypes"].items():
+              for d in a["loot_drops"]:
+                  assert d["material_id"] in mats, f"raid {aid}: unknown loot"
+          packs = json.load(open("tools/assets/packs.json", encoding="utf-8"))
+          assert packs.get("schema") == 1 and packs.get("starter_pack") in packs.get("packs", {})
+          bsm = json.load(open("config/byond-server-manager.example.json", encoding="utf-8"))
+          assert bsm.get("schema_version") == 1 and bsm["game"]["dme"] == "in_absentia.dme"
+          print("ALL 10 GAMEDATA CATALOGS + PACKS + LAUNCHER CONFIG: PASS")
           '
 
       - name: Install pinned BYOND (from core/tools/byond/version.json)
@@ -70,8 +96,20 @@ jobs:
           python3 core/tools/refs/check_refs.py check --dme in_absentia.dme --baseline refs-baseline.json
           python3 core/tools/storeys/check_storey_lookups.py check --dme in_absentia.dme --baseline storey-baseline.json
 
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, sqlite3
+
+      - name: Run live loopback DreamDaemon <-> Gateway E2E playthrough
+        if: hashFiles('sidecar/bin/run-live-e2e.php') != ''
+        run: |
+          source "$BYOND_BIN/byondsetup"
+          composer --working-dir=sidecar install --no-interaction --prefer-dist --no-progress
+          php sidecar/bin/run-live-e2e.php --byond-bin="$BYOND_BIN"
+
   byond_windows:
-    name: BYOND Compile & Smoke (Windows)
+    name: BYOND Compile, Smoke & Ratchets (Windows)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

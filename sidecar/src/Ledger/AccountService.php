@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace InAbsentia\Sidecar\Ledger;
 
+use InAbsentia\Sidecar\Bridge\TopicClient;
 use InAbsentia\Sidecar\Database\Uuid;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Security\HttpException;
@@ -994,6 +995,185 @@ final class AccountService
         $stmt->execute(['cid' => $characterId]);
 
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Combined variant discoveries + research material source discoveries for a character.
+     *
+     * @return array<string, mixed>
+     */
+    public function getCharacterDiscoveries(string $characterId): array
+    {
+        $this->getCharacterRaw($characterId);
+        $vStmt = $this->pdo->prepare(
+            'SELECT variant_id, discovered_via, discovered_at
+             FROM character_variant_discoveries WHERE character_id = :cid ORDER BY discovered_at DESC'
+        );
+        $vStmt->execute(['cid' => $characterId]);
+
+        return [
+            'character_id' => $characterId,
+            'variant_discoveries' => $vStmt->fetchAll(),
+            'research_discoveries' => $this->getResearchDiscoveries($characterId),
+        ];
+    }
+
+    public function recordVariantDiscovery(string $characterId, string $variantId, string $via = 'RESEARCH_CLUE'): void
+    {
+        $check = $this->pdo->prepare(
+            'SELECT 1 FROM character_variant_discoveries WHERE character_id = :cid AND variant_id = :vid'
+        );
+        $check->execute(['cid' => $characterId, 'vid' => $variantId]);
+        if ($check->fetchColumn() !== false) {
+            return;
+        }
+        $ins = $this->pdo->prepare(
+            'INSERT INTO character_variant_discoveries (character_id, variant_id, discovered_via)
+             VALUES (:cid, :vid, :via)'
+        );
+        $ins->execute(['cid' => $characterId, 'vid' => $variantId, 'via' => $via]);
+    }
+
+    /**
+     * Consume a food or apothecary item from consumables.json, forwarding ia_consume_item to BYOND
+     * and recording an active non-lethal buff row + audit trail entry.
+     *
+     * @return array<string, mixed>
+     */
+    public function consumeItem(
+        string $accountId,
+        string $characterId,
+        string $consumableId,
+        int $quantity = 1,
+        ?TopicClient $topicClient = null,
+        ?AuditService $audit = null,
+    ): array {
+        $char = $this->assertCharacterOwnedBy($characterId, $accountId);
+        if ((string) $char['status'] !== 'alive') {
+            throw new HttpException(422, 'CHARACTER_NOT_ALIVE', 'Only living characters can consume items.');
+        }
+
+        $def = $this->gamedata->consumable($consumableId);
+        if ($def === null) {
+            throw new HttpException(404, 'UNKNOWN_CONSUMABLE', "Unknown consumable: {$consumableId}");
+        }
+
+        $remote = $topicClient !== null
+            ? $topicClient->consumeItem($characterId, $consumableId, max(1, $quantity), $characterId)
+            : [];
+
+        $buffId = Uuid::v4();
+        $duration = max(60, (int) ($def['duration_sec'] ?? 1200));
+        $expiresAt = gmdate('c', time() + $duration);
+
+        $ins = $this->pdo->prepare(
+            'INSERT INTO consumable_buffs
+             (id, character_id, consumable_id, stamina_regen_mult, efficiency_bonus, miasma_resist, discipline_bonus, expires_at)
+             VALUES (:id, :cid, :cons, :srm, :eff, :mr, :db, :exp)'
+        );
+        $ins->execute([
+            'id' => $buffId,
+            'cid' => $characterId,
+            'cons' => $consumableId,
+            'srm' => (float) ($def['stamina_regen_mult'] ?? 1.0),
+            'eff' => (float) ($def['efficiency_bonus'] ?? 0.0),
+            'mr' => (float) ($def['miasma_resist'] ?? 0.0),
+            'db' => json_encode($def['discipline_bonus'] ?? [], JSON_THROW_ON_ERROR),
+            'exp' => $expiresAt,
+        ]);
+
+        $buff = [
+            'id' => $buffId,
+            'character_id' => $characterId,
+            'consumable_id' => $consumableId,
+            'name' => (string) ($def['name'] ?? $consumableId),
+            'stamina_regen_mult' => (float) ($def['stamina_regen_mult'] ?? 1.0),
+            'efficiency_bonus' => (float) ($def['efficiency_bonus'] ?? 0.0),
+            'miasma_resist' => (float) ($def['miasma_resist'] ?? 0.0),
+            'discipline_bonus' => $def['discipline_bonus'] ?? [],
+            'expires_at' => $expiresAt,
+        ];
+
+        $audit?->record($accountId, $characterId, 'character', $characterId, 'character.consume', null, $buff);
+
+        return [
+            'character_id' => $characterId,
+            'consumable_id' => $consumableId,
+            'buff' => $buff,
+            'byond' => $remote,
+        ];
+    }
+
+    /**
+     * Transfer a living character across regions (e.g. ironhaven -> ashen_frontier), forwarding
+     * ia_region_transfer to BYOND and recording the region_transfers journal + audit entry.
+     *
+     * @return array<string, mixed>
+     */
+    public function transferRegion(
+        string $accountId,
+        string $characterId,
+        string $targetRegion,
+        ?TopicClient $topicClient = null,
+        ?AuditService $audit = null,
+    ): array {
+        $char = $this->assertCharacterOwnedBy($characterId, $accountId);
+        if ((string) $char['status'] !== 'alive') {
+            throw new HttpException(422, 'CHARACTER_NOT_ALIVE', 'Only living characters can transfer regions.');
+        }
+        $regionDef = $this->gamedata->region($targetRegion);
+        if ($regionDef === null) {
+            throw new HttpException(404, 'UNKNOWN_REGION', "Unknown region: {$targetRegion}");
+        }
+
+        $fromRegion = 'ironhaven';
+        if (!empty($char['zone_id'])) {
+            $zStmt = $this->pdo->prepare('SELECT slug FROM zones WHERE id = :id');
+            $zStmt->execute(['id' => $char['zone_id']]);
+            $slug = $zStmt->fetchColumn();
+            if (is_string($slug) && $slug !== '') {
+                $fromRegion = $slug;
+            }
+        }
+
+        $remote = $topicClient !== null
+            ? $topicClient->regionTransfer($characterId, $targetRegion, $characterId)
+            : [];
+
+        $transferId = (string) ($remote['transfer_id'] ?? Uuid::v4());
+        $ins = $this->pdo->prepare(
+            'INSERT INTO region_transfers (id, character_id, from_region, to_region, status, payload_json)
+             VALUES (:id, :cid, :fr, :tr, :st, :pl)'
+        );
+        $ins->execute([
+            'id' => $transferId,
+            'cid' => $characterId,
+            'fr' => $fromRegion,
+            'tr' => $targetRegion,
+            'st' => (string) ($remote['status'] ?? 'completed'),
+            'pl' => json_encode($remote, JSON_THROW_ON_ERROR),
+        ]);
+
+        $record = [
+            'transfer_id' => $transferId,
+            'character_id' => $characterId,
+            'from_region' => $fromRegion,
+            'target_region' => $targetRegion,
+            'status' => (string) ($remote['status'] ?? 'completed'),
+            'region' => $regionDef,
+        ];
+
+        $audit?->record(
+            $accountId,
+            $characterId,
+            'character',
+            $characterId,
+            'character.region_transfer',
+            ['region' => $fromRegion],
+            ['region' => $targetRegion, 'transfer_id' => $transferId]
+        );
+
+        return $record;
     }
 
     private function initializeAccountLedger(string $accountId): void

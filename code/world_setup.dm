@@ -13,12 +13,24 @@
 	core_hook_type = /datum/core_hooks/in_absentia
 	agent_api_type = /datum/agent_api/in_absentia
 	mfd_frame_type = /datum/mfd_frame/in_absentia
+	region_travel_type = /datum/region_travel/in_absentia
+	discord_voice_type = /datum/discord_voice/in_absentia
+	discord_tickets_type = /datum/discord_tickets/in_absentia
+	host_lifecycle_type = /datum/host_lifecycle/in_absentia
 	..()
 	ia_gamedata()
 	round_rules().choose("in_absentia_persistent")
 	round_rules().start(0, TRUE)
 	ia_setup_ironhaven_core()
-	agent_api().load_config_file("config/agent-control.txt")
+	if (!agent_api().load_config_file("config/agent-control.txt"))
+		if (!agent_api().load_config_file("config/agent_api.txt"))
+			var/env_cfg = world.GetConfig("env", "IA_AGENT_API_CONFIG")
+			if (istext(env_cfg) && length(env_cfg))
+				agent_api().configure(env_cfg)
+	var/ev_url = world.GetConfig("env", "IA_GATEWAY_EVENTS_URL")
+	var/ev_tok = world.GetConfig("env", "IA_GATEWAY_WEBHOOK_TOKEN")
+	if (istext(ev_url) && length(ev_url) && istext(ev_tok) && length(ev_tok))
+		ia_event_bridge().configure(ev_url, ev_tok)
 	scheduler().start()
 #ifdef IA_SMOKE_TEST
 	spawn(2)
@@ -130,23 +142,34 @@
 	wall_seg.set_stockpile(main_stock)
 	Z.register_building(wall_seg)
 
+	// 8. Multi-storey Town Hall levels (-1 Vault Cellar, 0 Atrium, +1 Council Hall) & Supply Wagon
+	ia_setup_storey_levels(Z)
+	new /obj/vehicle/ia_wagon(locate(11, 10, 1), "ironhaven_wagon_01")
+
 	// Seed starter materials into stockpiles so Ironhaven Core is immediately playable.
 	forge_stock.deposit_material("iron_ingot", 40)
 	forge_stock.deposit_material("iron_ore", 30)
+	forge_stock.deposit_material("mithril_ingot", 10)
 	forge_stock.deposit_material("coal", 40)
 	forge_stock.deposit_material("flux", 15)
+	forge_stock.deposit_material("refined_flux", 10)
 	forge_stock.deposit_material("leather_strip", 20)
 	forge_stock.deposit_material("wood_handle", 15)
 	forge_stock.deposit_material("oil", 15)
+	forge_stock.deposit_material("oak", 20)
+	forge_stock.deposit_material("ash", 15)
 
 	main_stock.deposit_material("iron_ingot", 25)
 	main_stock.deposit_material("coal", 25)
 	main_stock.deposit_material("flux", 10)
-	main_stock.deposit_material("mana_crystal", 15)
+	main_stock.deposit_material("mana_crystal", 20)
 	main_stock.deposit_material("stone_block", 30)
-	main_stock.deposit_material("copper", 20)
+	main_stock.deposit_material("copper", 25)
 	main_stock.deposit_material("oak", 20)
 	main_stock.deposit_material("mithril_ore", 5)
-	main_stock.deposit_material("refined_flux", 5)
+	main_stock.deposit_material("refined_flux", 10)
+	main_stock.deposit_material("grain", 15)
+	main_stock.deposit_material("wild_herbs", 15)
+	main_stock.deposit_material("arcane_essence", 10)
 
 	return Z

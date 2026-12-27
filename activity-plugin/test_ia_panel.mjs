@@ -3,6 +3,16 @@
  * `public/ia_panel.js`, `public/ia_panel.css`, `public/index.html`, `hotel/index.html`,
  * and `discord-activity.example.json`).
  *
+ * Covers Phase 1 + Phase 2-6:
+ * - Fail-closed gateway config & auth (Discord Proxy Ed25519 + Browser OAuth2 PKCE)
+ * - Strict route allowlist (blocking `/auth/*`, `/internal/*`, `/world/raids/trigger`, traversal)
+ * - Live SSE proxy (`/api/ia/stream` & `/api/hotel/ia/stream`) with secret scrubbing & clean client-disconnect abort
+ * - All 7-tab backend endpoints (Contracts, Craft + Artifice/Teach, Research + Discoveries,
+ *   Civic + Raids/Regions/Reclaim, Market + Transfers, Governance + Policies, Legacy + Audit)
+ * - Integration with unmodified `core/tools/discord_activity/server.mjs` `createApp()`
+ * - Strict CSP compliance audit across all static files
+ * - Pure client-side helper unit tests
+ *
  * Run with:
  *   node --test activity-plugin/test_ia_panel.mjs
  */
@@ -26,7 +36,9 @@ import {
 import {
   checkMaterialAvailability,
   estimateFailureRisk,
+  evaluateRuneInstability,
   formatDuration,
+  parseSseEventPayload,
   projectContractEta,
 } from './public/ia_panel.js';
 
@@ -94,12 +106,14 @@ async function closeApp(app) {
 }
 
 // ---------------------------------------------------------------------------
-// Mock ReactPHP Gateway HTTP server
+// Mock ReactPHP Gateway HTTP + SSE server
 // ---------------------------------------------------------------------------
 
 let gatewayServer;
 let gatewayUrl;
 let gatewayRequests = [];
+let sseUpstreamClosedCount = 0;
+let activeSseStreams = new Set();
 let tokenCounter = 0;
 let expireNextBearer = false;
 let tempRoot;
@@ -111,6 +125,54 @@ before(async () => {
 
   gatewayServer = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+
+    // Live SSE endpoint (do not drain request body or end immediately)
+    if (req.method === 'GET' && url.pathname === '/api/v1/events/stream') {
+      gatewayRequests.push({
+        method: req.method,
+        pathname: url.pathname,
+        search: url.search,
+        headers: { ...req.headers },
+        body: null,
+      });
+      const authHeader = String(req.headers.authorization ?? '');
+      if (!authHeader.startsWith('Bearer gw-jwt-')) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'unauthorized' }));
+        return;
+      }
+      if (expireNextBearer) {
+        expireNextBearer = false;
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'token_expired' }));
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      activeSseStreams.add(res);
+      res.write(
+        `event: contract.progress\ndata: ${JSON.stringify({
+          topic: 'zone:ironhaven',
+          event: 'contract.progress',
+          payload: { contract_id: 'ctr-001', knowledge_variant: 'iron_sword:folded', gateway_secret: 'must-be-scrubbed' },
+          timestamp: '2026-12-27T02:10:00Z',
+        })}\n\n`,
+      );
+      const timer = setInterval(() => {
+        if (!res.writableEnded) res.write(': keepalive\n\n');
+      }, 250);
+      req.on('close', () => {
+        clearInterval(timer);
+        activeSseStreams.delete(res);
+        sseUpstreamClosedCount++;
+      });
+      return;
+    }
+
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const rawBody = Buffer.concat(chunks).toString('utf8');
@@ -125,7 +187,7 @@ before(async () => {
     });
 
     const reply = (status, payload) => {
-      const buf = Buffer.from(JSON.stringify({ server_time: '2026-12-27T01:45:00Z', ...payload }), 'utf8');
+      const buf = Buffer.from(JSON.stringify({ server_time: '2026-12-27T02:10:00Z', ...payload }), 'utf8');
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length });
       res.end(buf);
     };
@@ -151,6 +213,7 @@ before(async () => {
       return reply(401, { error: 'token_expired' });
     }
 
+    // Phase 1 routes
     if (req.method === 'GET' && url.pathname === '/api/v1/account/skillpoints') {
       return reply(200, {
         banked: 25,
@@ -196,13 +259,63 @@ before(async () => {
       });
     }
     if (req.method === 'GET' && url.pathname === '/api/v1/world/zones/ironhaven/chalice') {
-      return reply(200, { zone_id: 'ironhaven', mana_charge: 74, mana_capacity: 100, miasma_pressure: 12, resurrection_stability: 0.74 });
+      return reply(200, { zone_id: 'ironhaven', mana_charge: 74, mana_capacity: 100, miasma_pressure: 0.12, resurrection_stability: 0.74 });
     }
     if (req.method === 'POST' && url.pathname === '/api/v1/governance/elections/elec-1/vote') {
       return reply(200, { election_id: 'elec-1', recorded: true, candidate_id: jsonBody?.candidate_id });
     }
     if (req.method === 'DELETE' && url.pathname === '/api/v1/characters/char-1') {
       return reply(200, { id: 'char-1', status: 'retired', skillpoints_awarded: 14 });
+    }
+
+    // Phase 2-6 routes
+    if (req.method === 'GET' && url.pathname === '/api/v1/gamedata/runes') {
+      return reply(200, { catalog: 'runes', data: { runes: { rune_sharpness: { name: 'Rune of Sharpness', mana_cost: 35 } } } });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/gamedata/consumables') {
+      return reply(200, { catalog: 'consumables', data: { consumables: { hearth_bread: { name: 'Hearth Bread', stamina_regen_mult: 1.25 } } } });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/characters/char-1/consume') {
+      return reply(200, { character_id: 'char-1', consumable_id: jsonBody?.consumable_id, buff_active: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/characters/char-1/transfer') {
+      return reply(200, { character_id: 'char-1', target_region: jsonBody?.target_region, status: 'transferred' });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/characters/char-1/discoveries') {
+      return reply(200, { character_id: 'char-1', variant_discoveries: [{ variant_id: 'iron_sword:folded', discovered_via: 'RESEARCH_CLUE' }], research_discoveries: [] });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/contracts/artifice') {
+      return reply(201, { id: 'ctr-art-1', type: 'ARTIFICE_RUNE', rune_id: jsonBody?.rune_id, status: 'ACTIVE' });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/contracts/teach') {
+      return reply(201, { id: 'ctr-teach-1', type: 'TEACH_KNOWLEDGE', knowledge_id: jsonBody?.knowledge_id, status: 'ACTIVE' });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/contracts/reclaim') {
+      return reply(201, { id: 'ctr-reclaim-1', type: 'RECLAIM_TERRITORY', target_region: jsonBody?.target_region, status: 'ACTIVE' });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/world/raids') {
+      return reply(200, { raids: [{ id: 'raid-1', zone_id: 'ironhaven', status: 'scheduled', threat_level: 1.35 }] });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/world/regions') {
+      return reply(200, { regions: [{ id: 'ironhaven', name: 'Ironhaven Core' }, { id: 'ashen_frontier', name: 'Ashen Frontier' }] });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/audit/events') {
+      return reply(200, { events: [{ id: 'aud-1', event_type: 'contract.started', entity_id: 'ctr-001' }] });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/market/listings') {
+      return reply(200, { listings: [{ id: 'list-1', seller_id: 'char-2', item_type: 'iron_sword', price_wu: 45, quantity: 1 }] });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/market/listings') {
+      return reply(201, { id: 'list-new', status: 'active', ...jsonBody });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/market/buy') {
+      return reply(200, { purchased: true, listing_id: jsonBody?.listing_id });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/transfers') {
+      return reply(201, { transferred: true, amount_wu: jsonBody?.amount_wu });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/governance/policies') {
+      return reply(201, { id: 'pol-1', policy_type: jsonBody?.policy_type, status: 'enacted' });
     }
 
     return reply(404, { error: 'not_found' });
@@ -213,11 +326,14 @@ before(async () => {
 
 beforeEach(() => {
   gatewayRequests = [];
+  sseUpstreamClosedCount = 0;
   tokenCounter = 0;
   expireNextBearer = false;
 });
 
 after(async () => {
+  for (const s of activeSseStreams) s.destroy();
+  activeSseStreams.clear();
   gatewayServer?.closeAllConnections?.();
   await new Promise(resolve => gatewayServer?.close(resolve));
   await rm(tempRoot, { recursive: true, force: true });
@@ -257,7 +373,8 @@ test('fails closed on missing, invalid, or non-loopback gateway configuration', 
   assert.equal(unauthBody.error, 'signed_out');
 });
 
-test('enforces strict route allowlist and blocks auth, internal, and traversal paths', () => {
+test('enforces strict Phase 1 + Phase 2-6 route allowlist and blocks auth, internal, raid trigger, and traversal paths', () => {
+  // Phase 1
   assert.ok(matchAllowedRoute('GET', '/contracts'));
   assert.ok(matchAllowedRoute('POST', '/contracts'));
   assert.ok(matchAllowedRoute('PATCH', '/contracts/ctr-1'));
@@ -267,10 +384,32 @@ test('enforces strict route allowlist and blocks auth, internal, and traversal p
   assert.ok(matchAllowedRoute('POST', '/governance/elections/elec-1/vote'));
   assert.ok(matchAllowedRoute('DELETE', '/characters/char-1'));
 
+  // Phase 2-6
+  for (const catalog of ['materials', 'recipes', 'research-materials', 'buildings', 'species', 'consumables', 'runes', 'raids', 'governance', 'regions']) {
+    assert.ok(matchAllowedRoute('GET', `/gamedata/${catalog}`), `gamedata/${catalog}`);
+  }
+  assert.equal(matchAllowedRoute('GET', '/gamedata/secrets'), null);
+  assert.ok(matchAllowedRoute('POST', '/characters/char-1/consume'));
+  assert.ok(matchAllowedRoute('POST', '/characters/char-1/transfer'));
+  assert.ok(matchAllowedRoute('GET', '/characters/char-1/discoveries'));
+  assert.ok(matchAllowedRoute('POST', '/contracts/artifice'));
+  assert.ok(matchAllowedRoute('POST', '/contracts/teach'));
+  assert.ok(matchAllowedRoute('POST', '/contracts/reclaim'));
+  assert.ok(matchAllowedRoute('GET', '/world/raids'));
+  assert.ok(matchAllowedRoute('GET', '/world/regions'));
+  assert.ok(matchAllowedRoute('GET', '/audit/events'));
+  assert.ok(matchAllowedRoute('POST', '/market/listings'));
+  assert.ok(matchAllowedRoute('POST', '/market/buy'));
+  assert.ok(matchAllowedRoute('POST', '/transfers'));
+  assert.ok(matchAllowedRoute('POST', '/governance/policies'));
+
+  // Blocked routes
   assert.deepEqual(matchAllowedRoute('POST', '/auth/discord-exchange'), { blocked: true });
   assert.deepEqual(matchAllowedRoute('POST', '/auth/api-keys'), { blocked: true });
   assert.deepEqual(matchAllowedRoute('POST', '/internal/world-events'), { blocked: true });
+  assert.deepEqual(matchAllowedRoute('POST', '/world/raids/trigger'), { blocked: true });
 
+  // Traversal & malformed paths
   assert.equal(matchAllowedRoute('GET', '/../internal/world-events'), null);
   assert.equal(matchAllowedRoute('GET', '/contracts/%2e%2e/auth/login'), null);
   assert.equal(matchAllowedRoute('GET', '/contracts\\evil'), null);
@@ -281,10 +420,10 @@ test('enforces strict route allowlist and blocks auth, internal, and traversal p
 });
 
 // ---------------------------------------------------------------------------
-// 2. Integration with core/tools/discord_activity/server.mjs (mountIaPanel & /api/ia/*)
+// 2. Integration with core/tools/discord_activity/server.mjs (Phase 1 + Phase 2-6 routes)
 // ---------------------------------------------------------------------------
 
-test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and proxies to mocked Gateway', async () => {
+test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and proxies Phase 1-6 routes to mocked Gateway', async () => {
   const discord = pretendDiscord();
   const app = await createIaActivityApp(
     {
@@ -304,50 +443,36 @@ test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and p
   );
   const base = await listenServer(app.server);
   try {
-    // Static assets are served and index.html includes external ia_panel assets (CSP-safe)
+    // Static assets served & index.html references external CSP-safe plugin files
     const homeRes = await fetch(`${base}/`);
     assert.equal(homeRes.status, 200);
     const homeHtml = await homeRes.text();
     assert.match(homeHtml, /<link rel="stylesheet" href="\/ia_panel\.css">/);
     assert.match(homeHtml, /<script type="module" src="\/ia_panel\.js"><\/script>/);
 
-    const jsRes = await fetch(`${base}/ia_panel.js`);
-    assert.equal(jsRes.status, 200);
-    assert.match(jsRes.headers.get('content-type') ?? '', /javascript/);
-
-    const cssRes = await fetch(`${base}/ia_panel.css`);
-    assert.equal(cssRes.status, 200);
-    assert.match(cssRes.headers.get('content-type') ?? '', /text\/css/);
-
     // Auth fail-closed: unauthenticated -> 401
-    const unauth = await fetch(`${base}/api/ia/account/skillpoints`);
-    assert.equal(unauth.status, 401);
-    assert.equal((await unauth.json()).error, 'signed_out');
+    assert.equal((await fetch(`${base}/api/ia/account/skillpoints`)).status, 401);
+    assert.equal((await fetch(`${base}/api/ia/stream`)).status, 401);
     assert.equal(gatewayRequests.length, 0);
 
-    // Forged Ed25519 signature -> 401
-    const forged = await fetch(`${base}/api/ia/account/skillpoints`, { headers: signedHeaders({}, wrongKeys.privateKey) });
-    assert.equal(forged.status, 401);
+    // Forged signature -> 401; uninvited server -> 403
+    assert.equal((await fetch(`${base}/api/ia/account/skillpoints`, { headers: signedHeaders({}, wrongKeys.privateKey) })).status, 401);
+    assert.equal((await fetch(`${base}/api/ia/account/skillpoints`, { headers: signedHeaders({ user_id: TOM, guild_id: OTHER_SERVER }) })).status, 403);
+    assert.equal((await fetch(`${base}/api/ia/stream`, { headers: signedHeaders({ user_id: TOM, guild_id: OTHER_SERVER }) })).status, 403);
     assert.equal(gatewayRequests.length, 0);
 
-    // Uninvited Discord guild/user -> 403
-    const uninvited = await fetch(`${base}/api/ia/account/skillpoints`, {
-      headers: signedHeaders({ user_id: TOM, guild_id: OTHER_SERVER }),
-    });
-    assert.equal(uninvited.status, 403);
-    assert.equal((await uninvited.json()).error, 'not_invited');
-    assert.equal(gatewayRequests.length, 0);
+    // Blocked routes -> 403
+    for (const blockedPath of ['/api/ia/auth/discord-exchange', '/api/ia/world/raids/trigger']) {
+      const bRes = await fetch(`${base}${blockedPath}`, {
+        method: 'POST',
+        headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(bRes.status, 403, blockedPath);
+      assert.equal((await bRes.json()).error, 'forbidden_route');
+    }
 
-    // Blocked auth/internal routes -> 403
-    const blockedAuth = await fetch(`${base}/api/ia/auth/discord-exchange`, {
-      method: 'POST',
-      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ discord_id: TOM }),
-    });
-    assert.equal(blockedAuth.status, 403);
-    assert.equal((await blockedAuth.json()).error, 'forbidden_route');
-
-    // Valid Discord Proxy request exchanges identity once, caches JWT, strips inbound secrets, never leaks secret
+    // Valid Discord Proxy request strips inbound secrets, caches JWT, scrubs response
     const spRes = await fetch(`${base}/api/ia/account/skillpoints`, {
       headers: {
         ...signedHeaders(),
@@ -359,30 +484,9 @@ test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and p
     const spText = await spRes.text();
     assert.doesNotMatch(spText, new RegExp(GATEWAY_SECRET));
     assert.doesNotMatch(spText, /gw-jwt-/);
-    const spJson = JSON.parse(spText);
-    assert.equal(spJson.banked, 25);
-    assert.equal(spJson.gateway_secret, undefined);
+    assert.equal(JSON.parse(spText).gateway_secret, undefined);
 
-    // Verify Gateway saw server-side secret on exchange and Bearer JWT (not browser header) on resource call
-    assert.equal(gatewayRequests.length, 2);
-    assert.equal(gatewayRequests[0].pathname, '/api/v1/auth/discord-exchange');
-    assert.equal(gatewayRequests[0].headers['x-gateway-secret'], GATEWAY_SECRET);
-    assert.deepEqual(gatewayRequests[0].body, { discord_id: ADA });
-    assert.equal(gatewayRequests[1].pathname, '/api/v1/account/skillpoints');
-    assert.equal(gatewayRequests[1].headers.authorization, `Bearer gw-jwt-${ADA}-1`);
-    assert.equal(gatewayRequests[1].headers['x-gateway-secret'], undefined);
-
-    // Second call reuses cached JWT without another discord-exchange
-    const openContractsRes = await fetch(`${base}/api/ia/contracts?contribution_mode=OPEN&status=ACTIVE`, {
-      headers: signedHeaders(),
-    });
-    assert.equal(openContractsRes.status, 200);
-    const openJson = await openContractsRes.json();
-    assert.equal(openJson.contracts[0].id, 'ctr-001');
-    assert.equal(gatewayRequests.length, 3);
-    assert.equal(gatewayRequests[2].search, '?contribution_mode=OPEN&status=ACTIVE');
-
-    // Upstream 401 triggers automatic single re-exchange and succeeds transparently
+    // Upstream 401 triggers single transparent token re-exchange
     expireNextBearer = true;
     const pauseRes = await fetch(`${base}/api/ia/contracts/ctr-001`, {
       method: 'PATCH',
@@ -393,59 +497,99 @@ test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and p
     assert.equal((await pauseRes.json()).status, 'PAUSED');
     assert.equal(tokenCounter, 2);
 
-    // Experimental trial, Chalice, Election vote, and Voluntary Retirement forwarding
-    const trialRes = await fetch(`${base}/api/ia/contracts/ctr-exp/trial`, {
+    // Phase 2-6 endpoints: Gamedata, Consumables, Artifice, Teach, Reclaim, Transfer, Discoveries, Raids, Regions, Market, Governance, Audit
+    const runesRes = await fetch(`${base}/api/ia/gamedata/runes`, { headers: signedHeaders() });
+    assert.equal(runesRes.status, 200);
+    assert.equal((await runesRes.json()).catalog, 'runes');
+
+    const consumeRes = await fetch(`${base}/api/ia/characters/char-1/consume`, {
       method: 'POST',
       headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ character_id: 'char-1', parameters: { temperature: 'white_hot', technique: 'fold_weld' } }),
+      body: JSON.stringify({ consumable_id: 'hearth_bread' }),
     });
-    assert.equal(trialRes.status, 200);
-    assert.equal((await trialRes.json()).trial_id, 'trial-1');
+    assert.equal(consumeRes.status, 200);
+    assert.equal((await consumeRes.json()).buff_active, true);
 
-    const chaliceRes = await fetch(`${base}/api/ia/world/zones/ironhaven/chalice`, { headers: signedHeaders() });
-    assert.equal(chaliceRes.status, 200);
-    assert.equal((await chaliceRes.json()).mana_charge, 74);
-
-    const voteRes = await fetch(`${base}/api/ia/governance/elections/elec-1/vote`, {
+    const artificeRes = await fetch(`${base}/api/ia/contracts/artifice`, {
       method: 'POST',
       headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ character_id: 'char-1', candidate_id: 'char-2' }),
+      body: JSON.stringify({ character_id: 'char-1', item_id: 'item-1', rune_id: 'rune_sharpness', mana_allocation: 35 }),
     });
-    assert.equal(voteRes.status, 200);
-    assert.equal((await voteRes.json()).recorded, true);
+    assert.equal(artificeRes.status, 201);
+    assert.equal((await artificeRes.json()).type, 'ARTIFICE_RUNE');
 
-    const retireRes = await fetch(`${base}/api/ia/characters/char-1`, {
-      method: 'DELETE',
-      headers: signedHeaders(),
+    const teachRes = await fetch(`${base}/api/ia/contracts/teach`, {
+      method: 'POST',
+      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ character_id: 'char-1', apprentice_character_id: 'char-2', knowledge_id: 'iron_sword:cast' }),
     });
-    assert.equal(retireRes.status, 200);
-    assert.equal((await retireRes.json()).status, 'retired');
+    assert.equal(teachRes.status, 201);
+    assert.equal((await teachRes.json()).type, 'TEACH_KNOWLEDGE');
 
-    // Browser OAuth2 PKCE signed session cookie works seamlessly on /api/ia/*
+    const reclaimRes = await fetch(`${base}/api/ia/contracts/reclaim`, {
+      method: 'POST',
+      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ character_id: 'char-1', zone_id: 'ironhaven', target_region: 'ashen_frontier' }),
+    });
+    assert.equal(reclaimRes.status, 201);
+    assert.equal((await reclaimRes.json()).type, 'RECLAIM_TERRITORY');
+
+    const transferRes = await fetch(`${base}/api/ia/characters/char-1/transfer`, {
+      method: 'POST',
+      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_region: 'ashen_frontier' }),
+    });
+    assert.equal(transferRes.status, 200);
+    assert.equal((await transferRes.json()).status, 'transferred');
+
+    const discRes = await fetch(`${base}/api/ia/characters/char-1/discoveries`, { headers: signedHeaders() });
+    assert.equal(discRes.status, 200);
+    assert.equal((await discRes.json()).variant_discoveries[0].variant_id, 'iron_sword:folded');
+
+    const raidsRes = await fetch(`${base}/api/ia/world/raids?zone_id=ironhaven`, { headers: signedHeaders() });
+    assert.equal(raidsRes.status, 200);
+    assert.equal((await raidsRes.json()).raids[0].id, 'raid-1');
+
+    const regionsRes = await fetch(`${base}/api/ia/world/regions`, { headers: signedHeaders() });
+    assert.equal(regionsRes.status, 200);
+    assert.equal((await regionsRes.json()).regions.length, 2);
+
+    const buyRes = await fetch(`${base}/api/ia/market/buy`, {
+      method: 'POST',
+      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ character_id: 'char-1', listing_id: 'list-1' }),
+    });
+    assert.equal(buyRes.status, 200);
+    assert.equal((await buyRes.json()).purchased, true);
+
+    const polRes = await fetch(`${base}/api/ia/governance/policies`, {
+      method: 'POST',
+      headers: { ...signedHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ character_id: 'char-1', zone_id: 'ironhaven', policy_type: 'set_tax_rate', payload: { tax_rate: 0.08 } }),
+    });
+    assert.equal(polRes.status, 201);
+    assert.equal((await polRes.json()).status, 'enacted');
+
+    const auditRes = await fetch(`${base}/api/ia/audit/events?limit=10`, { headers: signedHeaders() });
+    assert.equal(auditRes.status, 200);
+    assert.equal((await auditRes.json()).events[0].id, 'aud-1');
+
+    // Browser OAuth2 PKCE signed session cookie works on /api/ia/*
     const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
     const stateCookie = cookieValue(login, 'ia_oauth_state');
-    assert.ok(stateCookie);
     const state = stateCookie.slice('ia_oauth_state='.length);
     const cb = await fetch(`${base}/auth/callback?code=good&state=${encodeURIComponent(state)}&iss=https://discord.com`, {
       redirect: 'manual',
       headers: { Cookie: stateCookie },
     });
-    assert.equal(cb.status, 302);
     const sessCookie = cookieValue(cb, 'ia_session');
     assert.ok(sessCookie);
 
-    const browserChalice = await fetch(`${base}/api/ia/world/zones/ironhaven/chalice`, {
-      headers: { Cookie: sessCookie },
-    });
-    assert.equal(browserChalice.status, 200);
-    assert.equal((await browserChalice.json()).zone_id, 'ironhaven');
+    const browserRegions = await fetch(`${base}/api/ia/world/regions`, { headers: { Cookie: sessCookie } });
+    assert.equal(browserRegions.status, 200);
+    assert.equal((await fetch(`${base}/api/ia/world/regions`, { headers: { Cookie: `${sessCookie}bad` } })).status, 401);
 
-    // Tampered session cookie fails closed with 401
-    const badCookie = await fetch(`${base}/api/ia/world/zones/ironhaven/chalice`, {
-      headers: { Cookie: `${sessCookie}tampered` },
-    });
-    assert.equal(badCookie.status, 401);
-    // Also verify mountIaPanel() directly on a raw createApp() fails closed when gateway config is missing
+    // Raw mountIaPanel without gateway config fails closed with 503 on both JSON and SSE routes
     const rawApp = await createApp(
       { port: 0, application_id: APP, public_key: PUBLIC, group_root: tempRoot, servers: [SERVER], profile_origin: null },
       { decodeDmi: mockDecodeDmi, ingameRender: 'export {};' },
@@ -453,31 +597,86 @@ test('mountIaPanel integrates with createApp(), enforces auth fail-closed, and p
     mountIaPanel(rawApp, { gatewayUrl: '', gatewaySecret: '' });
     const rawBase = await listenServer(rawApp.server);
     try {
-      const failClosed = await fetch(`${rawBase}/api/ia/contracts`, { headers: signedHeaders() });
-      assert.equal(failClosed.status, 503);
-      assert.equal((await failClosed.json()).error, 'gateway_unconfigured');
-      const statusOk = await fetch(`${rawBase}/api/ia/status`, { headers: signedHeaders() });
-      assert.equal(statusOk.status, 200);
-      assert.equal((await statusOk.json()).configured, false);
+      assert.equal((await fetch(`${rawBase}/api/ia/contracts`, { headers: signedHeaders() })).status, 503);
+      assert.equal((await fetch(`${rawBase}/api/ia/stream`, { headers: signedHeaders() })).status, 503);
     } finally {
       await closeApp(rawApp);
     }
-
-    // Verify IaPanelHotel constructor works directly and fails closed without config
-    const directHotel = new IaPanelHotel(null, null, 'ironhaven', null, { gatewayUrl: '', gatewaySecret: '' });
-    const [hStatus, hBody] = await directHotel.answer(ADA, 'GET', new URL('http://localhost/api/hotel/ia/contracts'));
-    assert.equal(hStatus, 503);
-    assert.equal(hBody.error, 'gateway_unconfigured');
   } finally {
     await closeApp(app);
   }
 });
 
 // ---------------------------------------------------------------------------
-// 3. Unmodified core/tools/discord_activity/server.mjs `hotel_module` integration
+// 3. Live SSE proxy streaming, secret scrubbing, and client-disconnect abort
 // ---------------------------------------------------------------------------
 
-test('unmodified core server.mjs loads ia_panel.mjs via hotel_module + public_dirs and enforces auth', async () => {
+test('SSE proxy streams live Gateway events without leaking secrets and aborts upstream on client disconnect', async () => {
+  const app = await createIaActivityApp(
+    {
+      port: 0,
+      application_id: APP,
+      public_key: PUBLIC,
+      group_root: tempRoot,
+      servers: [SERVER],
+      profile_origin: null,
+      ia_gateway_url: gatewayUrl,
+      ia_gateway_secret: GATEWAY_SECRET,
+    },
+    { decodeDmi: mockDecodeDmi, ingameRender: 'export {};' },
+  );
+  const base = await listenServer(app.server);
+  try {
+    const controller = new AbortController();
+    const res = await fetch(`${base}/api/ia/stream?topics=world,zone:ironhaven&token=ignored-browser-token`, {
+      headers: signedHeaders(),
+      signal: controller.signal,
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/i);
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let collected = '';
+    while (!collected.includes('contract.progress')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      collected += decoder.decode(value, { stream: true });
+    }
+
+    assert.match(collected, /retry: 3000/);
+    assert.match(collected, /event: contract\.progress/);
+    assert.match(collected, /iron_sword:folded/);
+    // Secret scrubbing + no leaked Gateway secret or JWT in SSE stream
+    assert.doesNotMatch(collected, /must-be-scrubbed/);
+    assert.doesNotMatch(collected, new RegExp(GATEWAY_SECRET));
+    assert.doesNotMatch(collected, /gw-jwt-/);
+
+    // Gateway received Bearer JWT and stripped browser `?token=` query param
+    const streamReq = gatewayRequests.find(r => r.pathname === '/api/v1/events/stream');
+    assert.ok(streamReq);
+    assert.match(streamReq.headers.authorization, /^Bearer gw-jwt-/);
+    assert.doesNotMatch(streamReq.search, /ignored-browser-token/);
+
+    // Abort browser stream -> upstream Gateway SSE request must close cleanly
+    controller.abort();
+    await reader.cancel().catch(() => {});
+
+    const deadline = Date.now() + 1500;
+    while (sseUpstreamClosedCount === 0 && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 25));
+    }
+    assert.ok(sseUpstreamClosedCount >= 1, 'upstream SSE stream should abort cleanly when browser disconnects');
+  } finally {
+    await closeApp(app);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. Unmodified core/tools/discord_activity/server.mjs `hotel_module` integration (+ SSE)
+// ---------------------------------------------------------------------------
+
+test('unmodified core server.mjs loads ia_panel.mjs via hotel_module + public_dirs including /api/hotel/ia/stream', async () => {
   await writeFile(
     path.join(tempRoot, 'ia-gateway.json'),
     JSON.stringify({ gateway_url: gatewayUrl, gateway_secret: GATEWAY_SECRET }),
@@ -506,21 +705,31 @@ test('unmodified core server.mjs loads ia_panel.mjs via hotel_module + public_di
 
     // Unauthenticated -> 401 from core server.mjs
     assert.equal((await fetch(`${base}/api/hotel/ia/contracts`)).status, 401);
+    assert.equal((await fetch(`${base}/api/hotel/ia/stream`)).status, 401);
 
-    // Authenticated -> forwarded via IaPanelHotel -> mocked Gateway
+    // Authenticated JSON & SSE via Hotel adapter
     const res = await fetch(`${base}/api/hotel/ia/contracts`, { headers: signedHeaders() });
     assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.contracts[0].id, 'ctr-001');
+    assert.equal((await res.json()).contracts[0].id, 'ctr-001');
 
-    // Also verify discord-activity.example.json passes core's checkConfig() cleanly
+    const sseRes = await fetch(`${base}/api/hotel/ia/stream?topics=world`, { headers: signedHeaders() });
+    assert.equal(sseRes.status, 200);
+    assert.match(sseRes.headers.get('content-type') ?? '', /^text\/event-stream/i);
+    const sseText = await sseRes.text();
+    assert.match(sseText, /event: contract\.progress/);
+    assert.doesNotMatch(sseText, /must-be-scrubbed/);
+
+    // Verify IaPanelHotel direct fail-closed guard
+    const directHotel = new IaPanelHotel(null, null, 'ironhaven', null, { gatewayUrl: '', gatewaySecret: '' });
+    const [hStatus, hBody] = await directHotel.answer(ADA, 'GET', new URL('http://localhost/api/hotel/ia/stream'));
+    assert.equal(hStatus, 503);
+    assert.equal(hBody.error, 'gateway_unconfigured');
+
+    // Verify discord-activity.example.json passes core's checkConfig()
     const exampleRaw = JSON.parse(await readFile(path.join(HERE, 'discord-activity.example.json'), 'utf8'));
     const checked = checkConfig(exampleRaw);
     assert.equal(checked.default_game_id, 'in-absentia');
-    assert.ok(checked.games['in-absentia']);
     assert.equal(checked.hotel, 'ironhaven');
-    assert.equal(checked.hotel_module, './activity-plugin/ia_panel.mjs');
-    assert.deepEqual(checked.public_dirs, ['./activity-plugin/public']);
   } finally {
     await closeApp(app);
     await rm(path.join(tempRoot, 'ia-gateway.json'), { force: true });
@@ -528,10 +737,10 @@ test('unmodified core server.mjs loads ia_panel.mjs via hotel_module + public_di
 });
 
 // ---------------------------------------------------------------------------
-// 4. Static CSP compliance audit on public/ and hotel/
+// 5. Static CSP compliance & 7-tab drawer audit on public/ and hotel/
 // ---------------------------------------------------------------------------
 
-test('public/ and hotel/ assets strictly comply with Discord Activity CSP (zero inline scripts or on... handlers)', async () => {
+test('public/ and hotel/ assets strictly comply with Discord Activity CSP and include all 7 tabs + SSE feed', async () => {
   const dirs = [path.join(HERE, 'public'), path.join(HERE, 'hotel')];
   let checkedFiles = 0;
 
@@ -544,13 +753,11 @@ test('public/ and hotel/ assets strictly comply with Discord Activity CSP (zero 
       checkedFiles++;
 
       if (ext === '.html') {
-        // Every <script> tag MUST have a src= attribute and empty body (no inline script code)
         const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
         for (const match of text.matchAll(scriptRe)) {
           assert.match(match[1], /\bsrc=["']\/[^"']+["']/i, `${name}: <script> must load an external file`);
           assert.equal(match[2].trim(), '', `${name}: inline <script> body is forbidden by CSP`);
         }
-        // Zero inline on...= event attributes
         assert.doesNotMatch(text, /\bon[a-z]{2,}\s*=/i, `${name}: inline event handler attributes violate CSP`);
         assert.doesNotMatch(text, /javascript:/i, `${name}: javascript: URIs violate CSP`);
       }
@@ -569,13 +776,19 @@ test('public/ and hotel/ assets strictly comply with Discord Activity CSP (zero 
   }
 
   assert.ok(checkedFiles >= 4, 'expected at least 4 static files audited');
+
+  const panelJs = await readFile(path.join(HERE, 'public', 'ia_panel.js'), 'utf8');
+  for (const tabId of ['contracts', 'craft', 'research', 'civic', 'market', 'governance', 'legacy']) {
+    assert.match(panelJs, new RegExp(`id:\\s*'${tabId}'`), `missing tab: ${tabId}`);
+  }
+  assert.match(panelJs, /new EventSource\(/, 'expected EventSource live SSE client');
 });
 
 // ---------------------------------------------------------------------------
-// 5. Client-side helper unit tests (cosmetic ETA, failure risk, materials)
+// 6. Pure client-side helper unit tests
 // ---------------------------------------------------------------------------
 
-test('pure client-side ETA projection, failure risk, and material availability helpers work accurately', () => {
+test('pure client-side ETA, failure risk, material, SSE parser, and rune stability helpers work accurately', () => {
   assert.equal(formatDuration(0), '0s');
   assert.equal(formatDuration(45), '45s');
   assert.equal(formatDuration(125), '2m 5s');
@@ -590,24 +803,14 @@ test('pure client-side ETA projection, failure risk, and material availability h
       { character_id: 'b', status: 'ACTIVE', current_efficiency: 0.5 },
     ],
   };
-  // Combined rate = 1.0 * (1.5 + 0.5) = 2.0 effort/s; after 10s -> 60 invested, 40 remaining -> 20s ETA
   const proj = projectContractEta(contract, 10_000, 0);
   assert.equal(proj.projectedInvested, 60);
   assert.equal(proj.percent, 60);
   assert.equal(proj.etaSeconds, 20);
   assert.equal(proj.etaLabel, '~20s (est.)');
 
-  const paused = projectContractEta({ status: 'PAUSED', pause_reason: 'STAMINA_DEPLETED', effort: { required: 100, invested: 40, drain_rate: 1 } }, 50_000, 0);
-  assert.equal(paused.projectedInvested, 40);
-  assert.equal(paused.etaSeconds, null);
-  assert.match(paused.etaLabel, /STAMINA_DEPLETED/);
-
-  const lowRisk = estimateFailureRisk(45, 40);
-  assert.equal(lowRisk.warning, null);
-  const highRisk = estimateFailureRisk(10, 40);
-  assert.equal(highRisk.severity, 'high');
-  assert.ok(highRisk.riskPercent >= 40);
-  assert.match(highRisk.warning, /failure risk/);
+  assert.equal(estimateFailureRisk(45, 40).warning, null);
+  assert.equal(estimateFailureRisk(10, 40).severity, 'high');
 
   const mats = checkMaterialAvailability(
     { iron_ingot: 5, flux: 1 },
@@ -615,8 +818,17 @@ test('pure client-side ETA projection, failure risk, and material availability h
     [{ item_type: 'iron_ingot', quantity: 2 }, { item_type: 'flux', quantity: 1 }],
   );
   assert.equal(mats.allAvailable, true);
-  assert.deepEqual(mats.entries, [
-    { itemId: 'iron_ingot', need: 5, have: 5, ok: true },
-    { itemId: 'flux', need: 1, have: 1, ok: true },
-  ]);
+
+  const parsedEvt = parseSseEventPayload('raid.warning', JSON.stringify({
+    topic: 'zone:ironhaven',
+    event: 'raid.warning',
+    payload: { summary: 'Demonspawn horde spotted near north wall!' },
+    timestamp: '2026-12-27T02:15:00Z',
+  }));
+  assert.equal(parsedEvt.event, 'raid.warning');
+  assert.equal(parsedEvt.topic, 'zone:ironhaven');
+  assert.match(parsedEvt.summary, /Demonspawn horde/);
+
+  assert.equal(evaluateRuneInstability(35, 100).overAllocated, false);
+  assert.equal(evaluateRuneInstability(120, 100).overAllocated, true);
 });

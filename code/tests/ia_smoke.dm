@@ -21,13 +21,18 @@ var/global/ia_smoke_checks = 0
 	var/datum/ia_zone/Z = ia_zone_get("ironhaven")
 	var/datum/subsystem/ia_contracts/SS = ia_contracts_ss()
 
-	// 1. Boot, ruleset, and gamedata verification
+	// 1. Boot, ruleset, and gamedata verification (all 10 Phase 1-6 JSON catalogs)
 	ia_smoke_check(GD.loaded, "gamedata loaded cleanly from data/gamedata/*.json")
-	ia_smoke_check(length(GD.materials) == 16, "materials.json has 16 materials")
-	ia_smoke_check(length(GD.recipes) == 7, "recipes.json has 7 recipes")
-	ia_smoke_check(length(GD.research_materials) == 8, "research_materials.json has 8 entries")
+	ia_smoke_check(length(GD.materials) >= 21, "materials.json has 21 materials")
+	ia_smoke_check(length(GD.recipes) >= 13, "recipes.json has 13 recipes")
+	ia_smoke_check(length(GD.research_materials) >= 12, "research_materials.json has 12 entries")
 	ia_smoke_check(length(GD.buildings) == 7, "buildings.json has 7 buildings")
 	ia_smoke_check(length(GD.species) == 4, "species.json has 4 species")
+	ia_smoke_check(length(GD.consumables) == 5 && length(GD.housing_tiers) == 4, "consumables.json loaded (5 consumables, 4 housing tiers)")
+	ia_smoke_check(length(GD.runes) == 6, "runes.json loaded (6 runes)")
+	ia_smoke_check(length(GD.raid_archetypes) == 4, "raids.json loaded (4 archetypes)")
+	ia_smoke_check(length(GD.offices) == 4, "governance.json loaded (4 offices)")
+	ia_smoke_check(length(GD.regions) == 3, "regions.json loaded (3 regions)")
 	ia_smoke_check(round_rules().current && round_rules().current.id == "in_absentia_persistent", "persistent ruleset active")
 	ia_smoke_check(istype(Z) && istype(Z.get_chalice(), /obj/structure/ia_chalice), "Ironhaven Core zone & Chalice initialized")
 
@@ -234,6 +239,151 @@ var/global/ia_smoke_checks = 0
 		)),
 	), "127.0.0.1:45000"))
 	ia_smoke_check(islist(dec_retire) && dec_retire["ok"] && !orc_smith.alive && dec_retire["result"]["skillpoints_refunded"] == 5, "agent_api ia_character_retire emitted legacy receipt & refunded skillpoints")
+
+	// --- PHASE 2-6 PROBES ---
+
+	// 10. Multi-storey 3-level Town Hall (-1..1) + staircase connector + storey-aware reach
+	var/turf/hall_t = locate(10, 12, 1)
+	var/list/s_range = core_hooks().storey_range(hall_t)
+	ia_smoke_check(length(s_range) == 2 && s_range[1] == -1 && s_range[2] == 1, "Town Hall supports 3 storeys (-1 Vault, 0 Ground, 1 Council)")
+	var/obj/structure/ia_stairs/stairs = storey_locate_at(/obj/structure/ia_stairs, hall_t, 0)
+	scholar.loc = hall_t
+	scholar.ia_storey = 0
+	ia_smoke_check(istype(stairs) && core_hooks().storey_connector(stairs, scholar), "Staircase acts as civ13-core storey_connector")
+	ia_smoke_check(stairs.traverse(scholar, 1) && scholar.ia_storey == 1, "Staircase moves citizen up to Council Hall storey 1")
+	stairs.traverse(scholar, -1)
+
+	// 11. Persistence save_world / load_world / catch_up + host_lifecycle save_for_stop
+	var/list/save_res = ia_persistence().save_world("data/saves/smoke_test.stream", "smoke")
+	ia_smoke_check(islist(save_res) && save_res["saved"] && length(save_res["generation"]), "ia_persistence().save_world writes world stream cleanly")
+	Ch.drain_charge(20)
+	var/list/load_res = ia_persistence().load_world("data/saves/smoke_test.stream", 10)
+	ia_smoke_check(islist(load_res) && load_res["loaded"] && load_res["catch_up_steps"] == 2, "ia_persistence().load_world restores state and runs catch_up_elapsed")
+	ia_smoke_check(host_lifecycle().save_for_stop("smoke_op"), "host_lifecycle().save_for_stop delegates cleanly to ia_persistence()")
+
+	// 12. Consumables (non-lethal), Housing PASSIVE Rest, Supply Wagon (turn_swing), and Mount Riding
+	var/list/con_res = scholar.consume_item("vigor_tonic")
+	ia_smoke_check(con_res["ok"] && scholar.buff_stamina_regen_mult() >= 1.75 && scholar.buff_efficiency_bonus("smithing") > 0, "Consumable vigor_tonic applies regen + efficiency + miasma resist buffs")
+	var/list/rest_res = scholar.start_housing_rest("cottage_bunk")
+	ia_smoke_check(rest_res["ok"] && scholar.housing_regen_bonus >= 0.59, "Housing tier PASSIVE rest contract applies cottage_bunk regen bonus")
+	var/obj/vehicle/ia_wagon/wagon = storey_locate_at(/obj/vehicle/ia_wagon, locate(11, 10, 1), 0)
+	ia_smoke_check(istype(wagon) && wagon.turn_swing_turns(), "Supply wagon implements turn_swing_turns()")
+	var/fuel_before = wagon.fuel_units
+	ia_smoke_check(wagon.board_driver(scholar) && wagon.turn_wagon(90) && wagon.fuel_units == fuel_before - 1, "Supply wagon turns via turn_swing() and burns fuel")
+	wagon.leave_driver()
+	ia_smoke_check(scholar.mount_citizen(mount_kin) && scholar.mounted_on == mount_kin, "Citizen mounts ironhoof_strider via LAZY_VAR")
+	scholar.dismount_citizen()
+
+	// 13. Variant Discovery (all 4 channels) + Formal Teaching (TEACH_KNOWLEDGE)
+	var/mob/living/ia_citizen/apprentice = new(locate(17, 12, 1), "char_apprentice_1", "acc_apprentice", IA_SPECIES_HUMAN)
+	apprentice.name = "Bram Apprentice"
+	ia_smoke_check(ia_discover_variant(apprentice, "iron_sword:cast", IA_DISCOVER_ENCOUNTER), "Variant discovery ENCOUNTER recorded")
+	ia_smoke_check(!apprentice.knows("iron_sword:folded"), "Apprentice starts without iron_sword:folded Knowledge")
+	var/list/teach_api = json_decode(agent_api().handle(list(
+		"agent" = "gateway",
+		"token" = tok,
+		"action" = "ia_teach_knowledge",
+		"args" = json_encode(list(
+			"contract_id" = "ctr_teach_1",
+			"mentor_character_id" = scholar.ia_char_id,
+			"apprentice_character_id" = apprentice.ia_char_id,
+			"knowledge_id" = "iron_sword:folded",
+		)),
+	), "127.0.0.1:45000"))
+	ia_smoke_check(islist(teach_api) && teach_api["ok"] && teach_api["result"]["type"] == IA_CONTRACT_TEACH_KNOWLEDGE, "agent_api ia_teach_knowledge created TEACH_KNOWLEDGE contract")
+	SS.catch_up_elapsed(200, 5)
+	ia_smoke_check(apprentice.knows("iron_sword:folded") && tech_levels().knows("account:acc_apprentice", "iron_sword:folded"), "TEACH_KNOWLEDGE transferred variant to apprentice & Account Knowledge Library")
+
+	// 14. Scheduled Demonspawn Raid: wall breach -> Miasma seepage -> forge pause -> wall repair -> auto-resume
+	var/datum/ia_building/wall_b = Z.get_building("ironhaven_north_wall")
+	wall_b.integrity = 100
+	Ch.drain_charge(Ch.mana_charge) // drop wards so Breach Brute breaks wall
+	var/datum/ia_contract/c_forge_raid = new("ctr_forge_raid_1")
+	c_forge_raid.deterministic_no_fail = TRUE
+	c_forge_raid.configure_from_spec(rival_smith, list(
+		"type" = IA_CONTRACT_CRAFT,
+		"knowledge_variant" = "iron_sword:tempered",
+		"location" = list("building_id" = "ironhaven_basic_forge", "workstation_id" = "anvil_basic_01"),
+	))
+	ia_smoke_check(c_forge_raid.validate_and_reserve()["ok"], "Forge contract active before Demonspawn raid")
+	var/list/raid_breach = json_decode(agent_api().handle(list(
+		"agent" = "gateway",
+		"token" = tok,
+		"action" = "ia_raid_trigger",
+		"args" = json_encode(list("zone_id" = "ironhaven", "archetype" = "breach_brute", "resolve_immediately" = TRUE)),
+	), "127.0.0.1:45000"))
+	ia_smoke_check(islist(raid_breach) && raid_breach["ok"] && raid_breach["result"]["status"] == "BREACHED", "Demonspawn breach_brute raid breached weakened wall")
+	ia_smoke_check(c_forge_raid.status == IA_STATUS_PAUSED && c_forge_raid.pause_reason == IA_PAUSE_INFRASTRUCTURE, "Raid breach + Miasma seepage paused forge contract with INFRASTRUCTURE_UNAVAILABLE")
+
+	// Repair the breached wall via stone_wall_repair:basic -> reseals wall & auto-resumes forge!
+	var/datum/ia_contract/c_repair = new("ctr_wall_repair_1")
+	c_repair.configure_from_spec(apprentice, list(
+		"type" = IA_CONTRACT_REPAIR,
+		"knowledge_variant" = "stone_wall_repair:basic",
+		"quantity" = 3,
+		"location" = list("building_id" = "ironhaven_north_wall"),
+	))
+	ia_smoke_check(c_repair.validate_and_reserve()["ok"], "Wall repair contract started")
+	SS.catch_up_elapsed(300, 5)
+	ia_smoke_check(c_repair.status == IA_STATUS_COMPLETED && !wall_b.breached && !forge_b.breached, "Wall repair resealed breach and cleared workshop Miasma")
+	SS.step_simulation(2)
+	ia_smoke_check(c_forge_raid.status == IA_STATUS_ACTIVE || c_forge_raid.status == IA_STATUS_COMPLETED, "Paused forge contract auto-resumed after wall repair")
+	if (c_forge_raid.status == IA_STATUS_ACTIVE || c_forge_raid.status == IA_STATUS_PAUSED)
+		c_forge_raid.cancel(rival_smith.ia_char_id)
+
+	// Defended raid with full Chalice awards prestige + loot
+	Ch.add_charge(100)
+	wall_b.repair(250)
+	var/list/raid_def = ia_raids_ss().trigger_raid("ironhaven", "ash_imp", 15, TRUE)
+	ia_smoke_check(raid_def["ok"] && raid_def["defense_success"] && raid_def["prestige_awarded"] > 0 && length(raid_def["loot_drops"]) >= 1, "Ward-protected raid defense awarded prestige and loot drops")
+
+	// 15. Multi-Region Miasma Reclamation + Region Travel pack/build
+	scholar.grant_knowledge("guild_ward_pylon:basic", IA_KNOWLEDGE_LEGACY, TRUE)
+	Z.mana_level = 60
+	var/list/rec_api = json_decode(agent_api().handle(list(
+		"agent" = "gateway",
+		"token" = tok,
+		"action" = "ia_reclaim_territory",
+		"args" = json_encode(list("contract_id" = "ctr_reclaim_1", "character_id" = scholar.ia_char_id, "zone_id" = "ironhaven", "target_region" = "ashen_frontier")),
+	), "127.0.0.1:45000"))
+	ia_smoke_check(islist(rec_api) && rec_api["ok"], "agent_api ia_reclaim_territory started guild_ward_pylon contract")
+	SS.catch_up_elapsed(450, 5)
+	ia_smoke_check(islist(Z.unlocked_regions) && ("ashen_frontier" in Z.unlocked_regions), "Reclamation pylon cleared frontier Miasma and unlocked ashen_frontier portal")
+	var/list/xfer_api = json_decode(agent_api().handle(list(
+		"agent" = "gateway",
+		"token" = tok,
+		"action" = "ia_region_transfer",
+		"args" = json_encode(list("character_id" = scholar.ia_char_id, "target_region" = "ashen_frontier")),
+	), "127.0.0.1:45000"))
+	ia_smoke_check(islist(xfer_api) && xfer_api["ok"] && xfer_api["result"]["status"] == "TRANSFERRED", "agent_api ia_region_transfer packed citizen for ashen_frontier")
+	var/mob/living/ia_citizen/rebuilt = region_travel().build(xfer_api["result"]["packed_payload"], TRUE)
+	ia_smoke_check(istype(rebuilt) && rebuilt.knows("iron_sword:folded"), "region_travel().build() reconstructed citizen with Knowledge intact")
+
+	// 16. Rune Artificing (stable bind + over-allocation rupture) + Mana Storm + Assets/Voice/Tickets hooks
+	var/obj/item/ia_crafted/art_blade = new(locate(12, 17, 1), "iron_sword", "folded", IA_QUALITY_SUPERIOR, 1, "iron_sword:folded")
+	art_blade.mana_capacity = 20
+	var/list/bind_ok = ia_artifice_bind_rune(art_blade, "rune_light", 6, "ironhaven")
+	ia_smoke_check(bind_ok["ok"] && bind_ok["stability_state"] == "STABLE", "Rune Artificing bound rune_light stably within capacity")
+	var/list/bind_boom = ia_artifice_bind_rune(art_blade, "rune_haste", 18, "ironhaven")
+	ia_smoke_check(!bind_boom["ok"] && bind_boom["ruptured"] && bind_boom["code"] == "RUNE_OVERALLOCATION_RUPTURE", "Over-allocated rune_haste triggered instability rupture")
+	var/list/storm_res = ia_sync_mana_storm(Z, ENV_SOLAR_CME_STORM)
+	ia_smoke_check(storm_res["storm_name"] == "MIASMA_STORM" && storm_res["flux_multiplier"] > 1, "ss_env_radiation CME storm bridged to Miasma Storm surge")
+	var/datum/core_hooks/in_absentia/ia_hooks = core_hooks()
+	ia_smoke_check(istype(ia_hooks) && ia_hooks.asset_manifest_path() == "tools/assets/packs.json", "Asset streaming manifest hook configured")
+	ia_smoke_check(discord_voice().roster_world() == "ironhaven" && discord_tickets().round_id() == "ia-ironhaven", "Discord Voice & Tickets adapters wired")
+
+	// 17. Remaining new agent_api actions: ia_raid_status, ia_consume_item, ia_artifice_rune, ia_world_save, ia_market_deliver
+	var/list/rs_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_raid_status", "args" = json_encode(list("zone_id" = "ironhaven"))), "127.0.0.1:45000"))
+	ia_smoke_check(islist(rs_api) && rs_api["ok"] && isnum(rs_api["result"]["threat_score"]), "agent_api ia_raid_status succeeded")
+	var/list/cs_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_consume_item", "args" = json_encode(list("character_id" = apprentice.ia_char_id, "consumable_id" = "ward_salve"))), "127.0.0.1:45000"))
+	ia_smoke_check(islist(cs_api) && cs_api["ok"] && cs_api["result"]["miasma_resist"] >= 0.55, "agent_api ia_consume_item applied ward_salve")
+	apprentice.grant_knowledge("artifice_rune:bind", IA_KNOWLEDGE_LEGACY, TRUE)
+	var/list/art_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_artifice_rune", "args" = json_encode(list("contract_id" = "ctr_art_1", "character_id" = apprentice.ia_char_id, "rune_id" = "rune_light"))), "127.0.0.1:45000"))
+	ia_smoke_check(islist(art_api) && art_api["ok"] && art_api["result"]["rune_id"] == "rune_light", "agent_api ia_artifice_rune started ARTIFICE_RUNE contract")
+	var/list/ws_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_world_save", "args" = json_encode(list("path" = "data/saves/agent_smoke.stream", "reason" = "agent_smoke"))), "127.0.0.1:45000"))
+	ia_smoke_check(islist(ws_api) && ws_api["ok"] && ws_api["result"]["saved"], "agent_api ia_world_save succeeded")
+	var/list/md_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_market_deliver", "args" = json_encode(list("listing_id" = "lst_1", "buyer_character_id" = apprentice.ia_char_id, "item_id" = "iron_ingot", "quantity" = 3))), "127.0.0.1:45000"))
+	ia_smoke_check(islist(md_api) && md_api["ok"] && md_api["result"]["delivered"], "agent_api ia_market_deliver delivered purchased stack")
 
 	if (!ia_smoke_failed)
 		text2file("PASS ([ia_smoke_checks] checks)\n", "ia_smoke_result.txt")

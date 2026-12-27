@@ -55,6 +55,60 @@
         "guild_ward_pylon:basic"
       ],
       "description": "Constructing and attuning a frontier ward pylon to push back Miasma and reclaim habitable ground."
+    },
+    "mithril_blade": {
+      "id": "mithril_blade",
+      "name": "Mithril Blade",
+      "discipline": "smithing",
+      "variants": [
+        "mithril_blade:folded"
+      ],
+      "description": "High-tier arcane metallurgy for forging resonant mithril weaponry."
+    },
+    "vigor_tonic": {
+      "id": "vigor_tonic",
+      "name": "Vigor Tonic",
+      "discipline": "apothecary",
+      "variants": [
+        "vigor_tonic:brew"
+      ],
+      "description": "Apothecary brewing of stamina-restoring herbal tonics."
+    },
+    "hearth_bread": {
+      "id": "hearth_bread",
+      "name": "Hearth Bread",
+      "discipline": "cooking",
+      "variants": [
+        "hearth_bread:bake"
+      ],
+      "description": "Staple settlement baking that boosts citizen stamina regeneration."
+    },
+    "supply_wagon": {
+      "id": "supply_wagon",
+      "name": "Supply Wagon",
+      "discipline": "carpentry",
+      "variants": [
+        "supply_wagon:build"
+      ],
+      "description": "Wainwright assembly of fuel-burning heavy haulage wagons for frontier logistics."
+    },
+    "artifice_rune": {
+      "id": "artifice_rune",
+      "name": "Rune Artificing",
+      "discipline": "arcanism",
+      "variants": [
+        "artifice_rune:bind"
+      ],
+      "description": "Structured arcane etching that binds balanced runes into mana-infused items."
+    },
+    "teach_knowledge": {
+      "id": "teach_knowledge",
+      "name": "Formal Mentorship",
+      "discipline": "civic",
+      "variants": [
+        "teach_knowledge:mentor"
+      ],
+      "description": "Cooperative apprenticeship contract allowing a master to formally teach known variants to an apprentice."
     }
   },
   "recipes": {
@@ -483,6 +537,366 @@
         "type": "territory_reclaim",
         "structure_id": "guild_ward_pylon",
         "ward_radius": 8
+      }
+    },
+    "mithril_blade:folded": {
+      "id": "mithril_blade:folded",
+      "parent_knowledge": "mithril_blade",
+      "name": "Folded Mithril Blade",
+      "technique": "crystalline_fold_forging",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 12,
+        "dex": 11,
+        "con": 9,
+        "int": 10,
+        "wis": 8,
+        "cha": 5
+      },
+      "base_effort": 260,
+      "base_drain": 1.6,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 60,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "mithril_ingot": 4,
+        "refined_flux": 2,
+        "leather_strip": 1,
+        "wood_handle": 1
+      },
+      "startup_cost": {
+        "coal": 2,
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "coal": 1
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "advanced_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "quench_tank",
+          "condition": "functional"
+        },
+        {
+          "type": "mana_pool",
+          "min_level": 40
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:mithril_crystallography": 4,
+        "technique_research:fold_forging": 3,
+        "technique_research:edge_geometry": 2,
+        "technique_research:quenching": 2
+      },
+      "skillpoint_cost": 7,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "mithril_blade",
+        "variant": "folded",
+        "quantity": 1
+      }
+    },
+    "vigor_tonic:brew": {
+      "id": "vigor_tonic:brew",
+      "parent_knowledge": "vigor_tonic",
+      "name": "Brew Vigor Tonic",
+      "technique": "herbal_decoction",
+      "discipline": "apothecary",
+      "contract_type": "CRAFT",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 5,
+        "dex": 7,
+        "con": 5,
+        "int": 8,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 70,
+      "base_drain": 0.9,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 22,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "wild_herbs": 3,
+        "oil": 1,
+        "mana_crystal": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "analysis_bench",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "analysis_bench",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:apothecary": 2
+      },
+      "skillpoint_cost": 2,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "consumable",
+        "item_id": "vigor_tonic",
+        "variant": "brew",
+        "quantity": 2
+      }
+    },
+    "hearth_bread:bake": {
+      "id": "hearth_bread:bake",
+      "parent_knowledge": "hearth_bread",
+      "name": "Bake Hearth Bread",
+      "technique": "stone_oven_baking",
+      "discipline": "cooking",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 5,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 35,
+      "base_drain": 0.7,
+      "relevant_stat": "dex",
+      "reference_value": 10,
+      "difficulty": 8,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "grain": 3,
+        "coal": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "housing_cottage",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "consumable",
+        "item_id": "hearth_bread",
+        "variant": "bake",
+        "quantity": 3
+      }
+    },
+    "supply_wagon:build": {
+      "id": "supply_wagon:build",
+      "parent_knowledge": "supply_wagon",
+      "name": "Build Supply Wagon",
+      "technique": "joinery_and_axles",
+      "discipline": "carpentry",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 9,
+        "dex": 8,
+        "con": 8,
+        "int": 6,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 190,
+      "base_drain": 1.25,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 30,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "oak": 8,
+        "ash": 6,
+        "iron_ingot": 4,
+        "oil": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:wainwright": 3,
+        "material_research:iron_metallurgy": 2
+      },
+      "skillpoint_cost": 3,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "vehicle",
+        "item_id": "supply_wagon",
+        "variant": "build",
+        "quantity": 1
+      }
+    },
+    "artifice_rune:bind": {
+      "id": "artifice_rune:bind",
+      "parent_knowledge": "artifice_rune",
+      "name": "Bind Artificing Rune",
+      "technique": "arcane_rune_etching",
+      "discipline": "arcanism",
+      "contract_type": "ARTIFICE_RUNE",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 5,
+        "dex": 8,
+        "con": 6,
+        "int": 10,
+        "wis": 9,
+        "cha": 6
+      },
+      "base_effort": 110,
+      "base_drain": 1.15,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 36,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "mana_crystal": 2,
+        "copper": 2,
+        "refined_flux": 1
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "mana": 4
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "guild_sanctum",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "artificing_table",
+          "condition": "functional"
+        },
+        {
+          "type": "mana_pool",
+          "min_level": 25
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:rune_binding": 3,
+        "material_research:mithril_crystallography": 1
+      },
+      "skillpoint_cost": 5,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "rune_binding",
+        "item_id": "artifice_rune",
+        "variant": "bind",
+        "quantity": 1
+      }
+    },
+    "teach_knowledge:mentor": {
+      "id": "teach_knowledge:mentor",
+      "parent_knowledge": "teach_knowledge",
+      "name": "Mentor Knowledge Variant",
+      "technique": "formal_apprenticeship",
+      "discipline": "civic",
+      "contract_type": "TEACH_KNOWLEDGE",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "INVITE_ONLY",
+      "stat_mins": {
+        "str": 5,
+        "dex": 5,
+        "con": 5,
+        "int": 7,
+        "wis": 7,
+        "cha": 7
+      },
+      "base_effort": 60,
+      "base_drain": 0.8,
+      "relevant_stat": "cha",
+      "reference_value": 10,
+      "difficulty": 14,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "analysis_bench",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "knowledge_transfer",
+        "item_id": "teach_knowledge",
+        "variant": "mentor",
+        "quantity": 1
       }
     }
   }

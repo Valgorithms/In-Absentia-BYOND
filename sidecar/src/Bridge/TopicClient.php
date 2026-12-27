@@ -94,7 +94,8 @@ final class TopicClient
 
         $this->consecutiveTransportFailures = 0;
 
-        if (($data['ok'] ?? false) !== true) {
+        $ok = $data['ok'] ?? false;
+        if ($ok !== true && $ok !== 1) {
             $errCode = (string) ($data['error'] ?? 'byond_error');
             $detail = (string) ($data['detail'] ?? 'BYOND rejected action.');
 
@@ -252,6 +253,84 @@ final class TopicClient
             'policy_type' => $policyType,
             'payload' => $payload,
         ], $actor);
+    }
+
+    public function raidStatus(string $zoneId = 'ironhaven', ?string $actor = null): array
+    {
+        return $this->callAction('ia_raid_status', ['zone_id' => $zoneId], $actor);
+    }
+
+    public function raidTrigger(
+        string $zoneId = 'ironhaven',
+        ?float $threatOverride = null,
+        ?string $actor = null,
+        ?string $archetype = null,
+        bool $resolveImmediately = false,
+    ): array {
+        $args = ['zone_id' => $zoneId];
+        if ($threatOverride !== null) {
+            $args['intensity'] = $threatOverride;
+            $args['threat_override'] = $threatOverride;
+        }
+        if ($archetype !== null && $archetype !== '') {
+            $args['archetype'] = $archetype;
+        }
+        if ($resolveImmediately) {
+            $args['resolve_immediately'] = true;
+        }
+
+        return $this->callAction('ia_raid_trigger', $args, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function artificeRune(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_artifice_rune', $payload, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function teachKnowledge(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_teach_knowledge', $payload, $actor);
+    }
+
+    public function consumeItem(string $characterId, string $consumableId, int $quantity = 1, ?string $actor = null): array
+    {
+        return $this->callAction('ia_consume_item', [
+            'character_id' => $characterId,
+            'consumable_id' => $consumableId,
+            'quantity' => max(1, $quantity),
+        ], $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function reclaimTerritory(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_reclaim_territory', $payload, $actor);
+    }
+
+    public function regionTransfer(string $characterId, string $targetRegion, ?string $actor = null): array
+    {
+        return $this->callAction('ia_region_transfer', [
+            'character_id' => $characterId,
+            'target_region' => $targetRegion,
+        ], $actor);
+    }
+
+    public function worldSave(string $reason = 'gateway_request', ?string $path = null, ?string $actor = null): array
+    {
+        $args = ['reason' => $reason];
+        if ($path !== null && $path !== '') {
+            $args['path'] = $path;
+        }
+
+        return $this->callAction('ia_world_save', $args, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function marketDeliver(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_market_deliver', $payload, $actor);
     }
 
     private function recordAuthFailure(float $now): void

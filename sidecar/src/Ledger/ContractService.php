@@ -87,7 +87,11 @@ final class ContractService
 
         $contributionMode = strtoupper((string) ($input['contribution_mode'] ?? ($recipe['default_contribution_mode'] ?? 'OWNER_ONLY')));
         $location = is_array($input['location'] ?? null) ? $input['location'] : [];
-        $zoneId = (string) ($location['zone_id'] ?? ($char['zone_id'] ?? ''));
+        $rawZone = (string) ($location['zone_id'] ?? ($char['zone_id'] ?? 'ironhaven'));
+        $zoneUuid = $this->resolveZoneUuid($rawZone) ?? (string) ($char['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
+        $zoneSlug = $this->resolveZoneSlug($rawZone) ?? 'ironhaven';
+        $rpcLocation = $location;
+        $rpcLocation['zone_id'] = $zoneSlug;
 
         $contractId = Uuid::v4();
         $rpcPayload = [
@@ -98,7 +102,7 @@ final class ContractService
             'target_knowledge' => $targetKnowledge,
             'quantity' => $quantity,
             'contribution_mode' => $contributionMode,
-            'location' => $location,
+            'location' => $rpcLocation,
         ];
 
         $remote = $this->topicClient !== null
@@ -142,7 +146,7 @@ final class ContractService
         $this->upsertReadModel([
             'id' => $effectiveId,
             'owner_id' => $characterId,
-            'zone_id' => $zoneId !== '' ? $zoneId : null,
+            'zone_id' => $zoneUuid !== '' ? $zoneUuid : null,
             'type' => $type,
             'knowledge_variant' => $knowledgeVariant,
             'target_knowledge' => $targetKnowledge,
@@ -163,9 +167,240 @@ final class ContractService
 
         $contract = $this->getContract($effectiveId);
         $this->wsHub->publish('character:' . $characterId, 'contract.started', $contract);
-        if ($zoneId !== '') {
-            $this->wsHub->publish('zone:' . $zoneId, 'contract.started', $contract);
+        if ($zoneUuid !== '') {
+            $this->wsHub->publish('zone:' . $zoneUuid, 'contract.started', $contract);
         }
+
+        return $contract;
+    }
+
+    /**
+     * Declare an ARTIFICE_RUNE contract binding a rune from runes.json into a mana-infused item.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createArtificeContract(string $accountId, array $input, ?AuditService $audit = null): array
+    {
+        $characterId = (string) ($input['character_id'] ?? '');
+        $runeId = (string) ($input['rune_id'] ?? '');
+        $itemId = (string) ($input['item_id'] ?? '');
+        if ($characterId === '' || $runeId === '') {
+            throw new HttpException(400, 'MISSING_ARTIFICE_PARAMS', 'character_id and rune_id are required.');
+        }
+
+        $char = $this->accounts->assertCharacterOwnedBy($characterId, $accountId);
+        if ((string) $char['status'] !== 'alive') {
+            throw new HttpException(422, 'CHARACTER_NOT_ALIVE', 'Only living characters may artifice runes.');
+        }
+        $rune = $this->gamedata->rune($runeId);
+        if ($rune === null) {
+            throw new HttpException(404, 'UNKNOWN_RUNE', "Unknown rune: {$runeId}");
+        }
+
+        $manaAlloc = isset($input['mana_allocation']) ? (float) $input['mana_allocation'] : (float) ($rune['mana_cost'] ?? 10);
+        $maxCap = (float) ($rune['effective_cap'] ?? 30);
+        $instability = $maxCap > 0.0 ? round(max(0.0, ($manaAlloc / $maxCap) * (float) ($rune['instability_weight'] ?? 1.0)), 4) : 0.0;
+        $contractId = Uuid::v4();
+
+        $rpcPayload = [
+            'contract_id' => $contractId,
+            'character_id' => $characterId,
+            'rune_id' => $runeId,
+            'item_id' => $itemId !== '' ? $itemId : null,
+            'mana_allocation' => $manaAlloc,
+            'contribution_mode' => strtoupper((string) ($input['contribution_mode'] ?? 'OWNER_ONLY')),
+        ];
+        $remote = $this->topicClient !== null
+            ? $this->topicClient->artificeRune($rpcPayload, $characterId)
+            : [];
+
+        $effectiveId = (string) ($remote['id'] ?? $remote['contract_id'] ?? $contractId);
+        $recipe = $this->gamedata->recipe('artifice_rune:bind');
+        $zoneId = (string) ($char['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
+
+        $this->upsertReadModel([
+            'id' => $effectiveId,
+            'owner_id' => $characterId,
+            'zone_id' => $zoneId,
+            'type' => 'ARTIFICE_RUNE',
+            'knowledge_variant' => 'artifice_rune:bind',
+            'target_knowledge' => $runeId,
+            'commitment_category' => 'MENTAL_FOCUS',
+            'status' => (string) ($remote['status'] ?? 'ACTIVE'),
+            'effort_required' => (float) ($remote['effort_required'] ?? ($recipe['base_effort'] ?? 110)),
+            'effort_invested' => (float) ($remote['effort_invested'] ?? 0.0),
+            'drain_rate' => (float) ($remote['drain_rate'] ?? ($recipe['base_drain'] ?? 1.1)),
+            'contribution_mode' => strtoupper((string) ($input['contribution_mode'] ?? 'OWNER_ONLY')),
+            'output_spec' => ['type' => 'rune_binding', 'rune_id' => $runeId, 'item_id' => $itemId, 'mana_allocation' => $manaAlloc],
+        ]);
+
+        $artificeId = Uuid::v4();
+        $ins = $this->pdo->prepare(
+            'INSERT INTO artificed_items (id, item_id, character_id, rune_id, mana_allocated, max_mana_capacity, instability, status)
+             VALUES (:id, :iid, :cid, :rid, :ma, :mc, :inst, :st)'
+        );
+        $ins->execute([
+            'id' => $artificeId,
+            'iid' => $itemId !== '' ? $itemId : $effectiveId,
+            'cid' => $characterId,
+            'rid' => $runeId,
+            'ma' => $manaAlloc,
+            'mc' => $maxCap,
+            'inst' => $instability,
+            'st' => 'binding',
+        ]);
+
+        $contract = $this->getContract($effectiveId);
+        $contract['artifice'] = [
+            'id' => $artificeId,
+            'rune_id' => $runeId,
+            'item_id' => $itemId !== '' ? $itemId : null,
+            'mana_allocated' => $manaAlloc,
+            'effective_cap' => $maxCap,
+            'instability_risk' => $instability,
+        ];
+
+        $audit?->record($accountId, $characterId, 'contract', $effectiveId, 'contract.artifice', null, $contract['artifice']);
+        $this->wsHub->publish('character:' . $characterId, 'contract.started', $contract);
+
+        return $contract;
+    }
+
+    /**
+     * Declare a TEACH_KNOWLEDGE mentorship contract between a mentor and an apprentice.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createTeachContract(string $accountId, array $input, ?AuditService $audit = null): array
+    {
+        $mentorId = (string) ($input['character_id'] ?? ($input['mentor_character_id'] ?? ''));
+        $apprenticeId = (string) ($input['apprentice_character_id'] ?? ($input['apprentice_char_id'] ?? ''));
+        $knowledgeId = (string) ($input['knowledge_id'] ?? ($input['knowledge_variant'] ?? ''));
+        if ($mentorId === '' || $apprenticeId === '' || $knowledgeId === '') {
+            throw new HttpException(400, 'MISSING_TEACH_PARAMS', 'character_id, apprentice_character_id, and knowledge_id are required.');
+        }
+        if ($mentorId === $apprenticeId) {
+            throw new HttpException(400, 'SELF_TEACH', 'A character cannot teach themselves.');
+        }
+
+        $mentor = $this->accounts->assertCharacterOwnedBy($mentorId, $accountId);
+        $this->accounts->getCharacterRaw($apprenticeId);
+
+        $mentorKnown = array_column($this->accounts->getCharacterKnowledge($mentorId), 'id');
+        if (!in_array($knowledgeId, $mentorKnown, true)) {
+            throw new HttpException(422, 'MISSING_KNOWLEDGE', "Mentor does not know '{$knowledgeId}'.");
+        }
+
+        $contractId = Uuid::v4();
+        $rpcPayload = [
+            'contract_id' => $contractId,
+            'character_id' => $mentorId,
+            'mentor_character_id' => $mentorId,
+            'apprentice_character_id' => $apprenticeId,
+            'knowledge_variant' => $knowledgeId,
+            'knowledge_id' => $knowledgeId,
+        ];
+        $remote = $this->topicClient !== null
+            ? $this->topicClient->teachKnowledge($rpcPayload, $mentorId)
+            : [];
+
+        $effectiveId = (string) ($remote['id'] ?? $remote['contract_id'] ?? $contractId);
+        $recipe = $this->gamedata->recipe('teach_knowledge:mentor');
+        $zoneId = (string) ($mentor['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
+
+        $this->upsertReadModel([
+            'id' => $effectiveId,
+            'owner_id' => $mentorId,
+            'zone_id' => $zoneId,
+            'type' => 'TEACH_KNOWLEDGE',
+            'knowledge_variant' => 'teach_knowledge:mentor',
+            'target_knowledge' => $knowledgeId,
+            'commitment_category' => 'MENTAL_FOCUS',
+            'status' => (string) ($remote['status'] ?? 'ACTIVE'),
+            'effort_required' => (float) ($remote['effort_required'] ?? ($recipe['base_effort'] ?? 90)),
+            'effort_invested' => (float) ($remote['effort_invested'] ?? 0.0),
+            'drain_rate' => (float) ($remote['drain_rate'] ?? ($recipe['base_drain'] ?? 0.9)),
+            'contribution_mode' => 'INVITE_ONLY',
+            'contributors' => [
+                ['character_id' => $mentorId, 'status' => 'ACTIVE', 'effort_invested' => 0.0, 'wu_generated' => 0.0],
+                ['character_id' => $apprenticeId, 'status' => 'ACTIVE', 'effort_invested' => 0.0, 'wu_generated' => 0.0],
+            ],
+            'output_spec' => ['type' => 'knowledge_transfer', 'knowledge_id' => $knowledgeId, 'apprentice_character_id' => $apprenticeId],
+        ]);
+
+        $contract = $this->getContract($effectiveId);
+        $audit?->record($accountId, $mentorId, 'contract', $effectiveId, 'contract.teach', null, [
+            'mentor_character_id' => $mentorId,
+            'apprentice_character_id' => $apprenticeId,
+            'knowledge_id' => $knowledgeId,
+        ]);
+        $this->wsHub->publish('character:' . $mentorId, 'contract.started', $contract);
+        $this->wsHub->publish('character:' . $apprenticeId, 'contract.started', $contract);
+
+        return $contract;
+    }
+
+    /**
+     * Declare an OPEN RECLAIM_TERRITORY ward-pylon contract pushing back frontier Miasma.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createReclaimContract(string $accountId, array $input, ?AuditService $audit = null): array
+    {
+        $characterId = (string) ($input['character_id'] ?? '');
+        if ($characterId === '') {
+            throw new HttpException(400, 'MISSING_CHARACTER_ID', 'character_id is required.');
+        }
+        $char = $this->accounts->assertCharacterOwnedBy($characterId, $accountId);
+        $targetRegion = (string) ($input['target_region'] ?? 'ashen_frontier');
+        if ($this->gamedata->region($targetRegion) === null) {
+            throw new HttpException(404, 'UNKNOWN_REGION', "Unknown region: {$targetRegion}");
+        }
+
+        $rawZone = (string) ($input['zone_id'] ?? 'ironhaven');
+        $zoneSlug = $this->resolveZoneSlug($rawZone) ?? 'ironhaven';
+        $contractId = Uuid::v4();
+        $rpcPayload = [
+            'contract_id' => $contractId,
+            'character_id' => $characterId,
+            'zone_id' => $zoneSlug,
+            'target_region' => $targetRegion,
+            'contribution_mode' => strtoupper((string) ($input['contribution_mode'] ?? 'OPEN')),
+        ];
+        $remote = $this->topicClient !== null
+            ? $this->topicClient->reclaimTerritory($rpcPayload, $characterId)
+            : [];
+
+        $effectiveId = (string) ($remote['id'] ?? $remote['contract_id'] ?? $contractId);
+        $recipe = $this->gamedata->recipe('guild_ward_pylon:basic');
+        $zoneUuid = $this->resolveZoneUuid($zoneSlug) ?? (string) ($char['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
+
+        $this->upsertReadModel([
+            'id' => $effectiveId,
+            'owner_id' => $characterId,
+            'zone_id' => $zoneUuid,
+            'type' => 'RECLAIM_TERRITORY',
+            'knowledge_variant' => 'guild_ward_pylon:basic',
+            'target_knowledge' => $targetRegion,
+            'commitment_category' => 'CIVIC_DUTY',
+            'status' => (string) ($remote['status'] ?? 'ACTIVE'),
+            'effort_required' => (float) ($remote['effort_required'] ?? ($recipe['base_effort'] ?? 200)),
+            'effort_invested' => (float) ($remote['effort_invested'] ?? 0.0),
+            'drain_rate' => (float) ($remote['drain_rate'] ?? ($recipe['base_drain'] ?? 1.3)),
+            'contribution_mode' => 'OPEN',
+            'output_spec' => ['type' => 'territory_reclaim', 'target_region' => $targetRegion, 'structure_id' => 'guild_ward_pylon'],
+        ]);
+
+        $contract = $this->getContract($effectiveId);
+        $audit?->record($accountId, $characterId, 'contract', $effectiveId, 'contract.reclaim', null, [
+            'zone_id' => $zoneUuid,
+            'target_region' => $targetRegion,
+        ]);
+        $this->wsHub->publish('zone:' . $zoneUuid, 'contract.started', $contract);
+        $this->wsHub->publish('world', 'contract.started', $contract);
 
         return $contract;
     }
@@ -615,6 +850,18 @@ final class ContractService
             return null;
         }
         $stmt = $this->pdo->prepare('SELECT id FROM zones WHERE id = :v OR slug = :v2 LIMIT 1');
+        $stmt->execute(['v' => $idOrSlug, 'v2' => $idOrSlug]);
+        $found = $stmt->fetchColumn();
+
+        return $found !== false ? (string) $found : null;
+    }
+
+    private function resolveZoneSlug(?string $idOrSlug): ?string
+    {
+        if ($idOrSlug === null || $idOrSlug === '') {
+            return null;
+        }
+        $stmt = $this->pdo->prepare('SELECT slug FROM zones WHERE id = :v OR slug = :v2 LIMIT 1');
         $stmt->execute(['v' => $idOrSlug, 'v2' => $idOrSlug]);
         $found = $stmt->fetchColumn();
 

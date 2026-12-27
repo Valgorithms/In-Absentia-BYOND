@@ -55,10 +55,11 @@ var/global/datum/subsystem/ia_contracts/SSia_contracts = null
 	var/dt = delta_seconds * scale
 	total_simulated_seconds += dt
 
-	// 1. Regenerate stamina for all living citizens.
+	// 1. Regenerate stamina & tick consumable buffs for all living citizens.
 	for (var/mob/living/ia_citizen/C in repository("characters").all())
 		if (QDELETED(C) || !C.alive)
 			continue
+		C.tick_buffs(dt)
 		C.regen_stamina(dt)
 
 	// 2. Tick all active and paused contracts.

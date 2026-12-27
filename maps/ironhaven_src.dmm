@@ -1,0 +1,46 @@
+// In Absentia — Ironhaven Core 3-z-level source map (z1: Vault Cellar, z2: Ground Ironhaven, z3: Upper Council & Arcane Spire)
+"aa" = (/turf/open/miasma,/area)
+"ab" = (/turf/open/frontier,/area)
+"ac" = (/turf/closed/wall/stone,/area)
+"ad" = (/turf/open/floor/stone,/area)
+"ae" = (/turf/open/floor/wood,/area)
+"af" = (/obj/structure/ia_chalice,/turf/open/floor/stone,/area)
+"ag" = (/obj/structure/ia_workstation/anvil,/turf/open/floor/stone,/area)
+"ah" = (/obj/structure/ia_workstation/analysis_bench,/turf/open/floor/stone,/area)
+"ai" = (/obj/structure/ia_workstation/reincarnation_altar,/turf/open/floor/stone,/area)
+"aj" = (/obj/structure/ia_workstation/civic_ledger,/turf/open/floor/wood,/area)
+"ak" = (/obj/structure/ia_stockpile,/turf/open/floor/stone,/area)
+"al" = (/obj/structure/ia_stairs,/turf/open/floor/stone,/area)
+
+(1,1,1) = {"
+acacacacacacacac
+acadadadadadadac
+acadakadadadadac
+acadadadadadadac
+acadaladadadadac
+acadadadadadadac
+acadadadadadadac
+acacacacacacacac
+"}
+
+(1,1,2) = {"
+aaaaaaaaaaaaaaaa
+aaababababababaa
+aaabacacacacabaa
+aaabacagadahabaa
+aaabacalafaiabaa
+aaabacadadakabaa
+aaabacacacacabaa
+aaaaaaaaaaaaaaaa
+"}
+
+(1,1,3) = {"
+adadadadadadadad
+adaeaeaeaeaeaeae
+adaeaeajajaeaeae
+adaealaeaeaeaeae
+adaeaeaeaeaeaeae
+adaeaeaeaeaeaeae
+adadadadadadadad
+adadadadadadadad
+"}

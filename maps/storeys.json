@@ -1,14 +1,22 @@
 {
   "schema_version": 1,
   "world_id": "ironhaven",
+  "source_map": "maps/ironhaven_src.dmm",
   "storeys": [
     {
+      "storey": -1,
+      "source_z": 1,
+      "name": "Vault Cellar — Subterranean Stockpile & Foundations"
+    },
+    {
       "storey": 0,
-      "name": "Ground Floor — Town Hall Atrium, Forges, Analysis Bench, Sanctum, Frontier"
+      "source_z": 2,
+      "name": "Ground Floor — Town Hall Atrium, Chalice, Forges, Analysis Bench, Guild Sanctum, Housing, Frontier"
     },
     {
       "storey": 1,
-      "name": "Upper Floor — Town Hall Council Chamber"
+      "source_z": 3,
+      "name": "Upper Floor — Council Chamber, Civic Ledger & Arcane Spire"
     }
   ]
 }

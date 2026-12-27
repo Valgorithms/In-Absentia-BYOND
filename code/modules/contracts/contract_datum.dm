@@ -54,7 +54,14 @@ var/global/ia_contract_serial = 0
 	// Lazy references to physical world objects (zero raw refs!)
 	var/datum/lazy_ref/workstation_ref = null
 	var/datum/lazy_ref/stockpile_ref = null
+	var/datum/lazy_ref/artifice_item_ref = null
 	var/list/reserved_item_refs = null
+
+	// Phase 2-6 specialized contract fields
+	var/target_apprentice_id = null
+	var/target_region = "ashen_frontier"
+	var/artifice_rune_id = null
+	var/artifice_mana_allocation = 0
 
 	// Multi-contributor state: char_id -> assoc list
 	var/list/contributors = null
@@ -87,6 +94,7 @@ var/global/ia_contract_serial = 0
 		ia_contracts_repo().remove(src)
 	workstation_ref = null
 	stockpile_ref = null
+	artifice_item_ref = null
 	reserved_item_refs = null
 	return ..()
 
@@ -128,10 +136,55 @@ var/global/ia_contract_serial = 0
 	if (istext(spec["contribution_mode"]) && length(spec["contribution_mode"]))
 		contribution_mode = uppertext(spec["contribution_mode"])
 
+	if (istext(spec["target_region"]) && length(spec["target_region"]))
+		target_region = spec["target_region"]
+	if (istext(spec["apprentice_character_id"]) && length(spec["apprentice_character_id"]))
+		target_apprentice_id = spec["apprentice_character_id"]
+	else if (istext(spec["apprentice_char_id"]) && length(spec["apprentice_char_id"]))
+		target_apprentice_id = spec["apprentice_char_id"]
+	if (istext(spec["rune_id"]) && length(spec["rune_id"]))
+		artifice_rune_id = spec["rune_id"]
+	if (isnum(spec["mana_allocation"]) && spec["mana_allocation"] > 0)
+		artifice_mana_allocation = spec["mana_allocation"]
+
 	var/datum/ia_gamedata/GD = ia_gamedata()
 	var/list/rec = knowledge_variant ? GD.recipe(knowledge_variant) : null
 
-	if (contract_type == IA_CONTRACT_KNOWLEDGE_COMPLETION)
+	if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
+		var/list/t_rec = GD.recipe("teach_knowledge:mentor")
+		discipline = "civic"
+		commitment_category = IA_COMMIT_MENTAL
+		contribution_mode = IA_CONTRIB_INVITE_ONLY
+		base_effort = (islist(t_rec) && isnum(t_rec["base_effort"])) ? t_rec["base_effort"] : 60
+		base_drain = (islist(t_rec) && isnum(t_rec["base_drain"])) ? t_rec["base_drain"] : 0.8
+		relevant_stat = IA_STAT_CHA
+		reference_value = 10
+		difficulty = 14
+		stat_mins = list(IA_STAT_INT = 6, IA_STAT_WIS = 6, IA_STAT_CHA = 6)
+		materials_required = list()
+		infrastructure_reqs = list(
+			list("type" = "building", "building_type" = "analysis_bench", "condition" = "functional"),
+		)
+	else if (contract_type == IA_CONTRACT_ARTIFICE_RUNE)
+		var/list/a_rec = GD.recipe("artifice_rune:bind")
+		var/list/rdef = artifice_rune_id ? GD.rune_def(artifice_rune_id) : null
+		discipline = "arcanism"
+		commitment_category = IA_COMMIT_MENTAL
+		base_effort = (islist(a_rec) && isnum(a_rec["base_effort"])) ? a_rec["base_effort"] : 110
+		base_drain = (islist(a_rec) && isnum(a_rec["base_drain"])) ? a_rec["base_drain"] : 1.15
+		relevant_stat = IA_STAT_INT
+		reference_value = 10
+		difficulty = 36
+		quality_ceiling = IA_QUALITY_MASTERWORK
+		stat_mins = list(IA_STAT_INT = 9, IA_STAT_WIS = 8)
+		materials_required = (islist(rdef) && islist(rdef["required_materials"])) ? rdef["required_materials"].Copy() : list("mana_crystal" = 1)
+		startup_cost = list("mana_crystal" = 1)
+		infrastructure_reqs = list(
+			list("type" = "building", "building_type" = "guild_sanctum", "condition" = "functional"),
+			list("type" = "workstation", "workstation_type" = "artificing_table", "condition" = "functional"),
+			list("type" = "mana_pool", "min_level" = 25),
+		)
+	else if (contract_type == IA_CONTRACT_KNOWLEDGE_COMPLETION)
 		var/list/target_rec = target_knowledge ? GD.recipe(target_knowledge) : rec
 		discipline = islist(target_rec) && target_rec["discipline"] ? target_rec["discipline"] : "smithing"
 		commitment_category = IA_COMMIT_MENTAL
@@ -279,6 +332,19 @@ var/global/ia_contract_serial = 0
 	if ((contract_type in list(IA_CONTRACT_CRAFT, IA_CONTRACT_RECLAIM_TERRITORY, IA_CONTRACT_BUILD)) && knowledge_variant)
 		if (!owner.knows(knowledge_variant))
 			return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Character lacks Knowledge for [knowledge_variant].")
+	if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
+		if (!target_knowledge || !owner.knows(target_knowledge))
+			return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Mentor lacks Knowledge for [target_knowledge].")
+		var/mob/living/ia_citizen/apprentice = target_apprentice_id ? ia_citizen_get(target_apprentice_id) : null
+		if (!istype(apprentice) || !apprentice.alive)
+			return list("ok" = FALSE, "code" = "APPRENTICE_NOT_FOUND", "detail" = "Apprentice [target_apprentice_id] not found.")
+		if (!apprentice.meets_stat_mins(stat_mins))
+			return list("ok" = FALSE, "code" = "INSUFFICIENT_STATS", "detail" = "Apprentice does not meet base stat minimums.")
+	if (contract_type == IA_CONTRACT_ARTIFICE_RUNE)
+		if (!owner.knows("artifice_rune:bind"))
+			return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Character lacks Knowledge for artifice_rune:bind.")
+		if (!artifice_rune_id || !ia_gamedata().rune_def(artifice_rune_id))
+			return list("ok" = FALSE, "code" = "UNKNOWN_RUNE", "detail" = "Unknown rune [artifice_rune_id].")
 
 	// 2. Base stat minimums.
 	if (!owner.meets_stat_mins(stat_mins))
@@ -387,7 +453,7 @@ var/global/ia_contract_serial = 0
 		"expertise_samples" = 0,
 		"avg_expertise" = owner.get_expertise(discipline),
 	)
-	var/datum/component/contract_worker/CW = owner.AddComponent(/datum/component/contract_worker, id, target_ws)
+	var/datum/component/contract_worker/CW = owner.AddComponent(/datum/component/contract_worker, id, target_ws, discipline)
 	if (initial_contrib_state == IA_CONTRIB_SPENT)
 		status = IA_STATUS_PAUSED
 		pause_reason = IA_PAUSE_STAMINA
@@ -468,7 +534,7 @@ var/global/ia_contract_serial = 0
 		"expertise_samples" = 0,
 		"avg_expertise" = C.get_expertise(discipline),
 	)
-	var/datum/component/contract_worker/CW = C.AddComponent(/datum/component/contract_worker, id, W)
+	var/datum/component/contract_worker/CW = C.AddComponent(/datum/component/contract_worker, id, W, discipline)
 	if (c_state == IA_CONTRIB_SPENT && CW)
 		CW.enter_rest()
 	if (status == IA_STATUS_PAUSED && pause_reason == IA_PAUSE_STAMINA && c_state == IA_CONTRIB_ACTIVE)
@@ -677,7 +743,7 @@ var/global/ia_contract_serial = 0
 			continue
 
 		C.current_stamina = max(0, round(C.current_stamina - actual_drain, 0.01))
-		var/efficiency = max(0.25, C.effective_stat(relevant_stat) / max(1, reference_value))
+		var/efficiency = max(0.25, C.effective_stat(relevant_stat) / max(1, reference_value)) * (1 + C.buff_efficiency_bonus(discipline))
 		var/effort_gain = actual_drain * efficiency
 		effort_invested = min(effort_required, round(effort_invested + effort_gain, 0.01))
 		row["effort_invested"] = round(row["effort_invested"] + effort_gain, 0.01)
@@ -873,17 +939,43 @@ var/global/ia_contract_serial = 0
 		var/amt = (islist(out_def) && isnum(out_def["integrity_restored"]) ? out_def["integrity_restored"] : 50) * quantity
 		if (B)
 			B.repair(amt)
+			// Resealing a breached perimeter wall clears Miasma inflow into nearby workshops so they auto-resume.
+			if (B.building_type == "wall_segment" && !B.breached && Z)
+				for (var/b_id in Z.building_ids)
+					var/datum/ia_building/other_b = ia_buildings_repo().get(b_id)
+					if (istype(other_b) && other_b.building_type != "wall_segment" && other_b.breached && other_b.integrity >= other_b.max_integrity * 0.5)
+						other_b.set_breached(FALSE)
 		produced += list(list("type" = "building_repair", "building_id" = building_id, "restored" = amt))
 	else if (contract_type == IA_CONTRACT_RECLAIM_TERRITORY)
-		if (Z)
-			Z.miasma_pressure = max(0.05, Z.miasma_pressure - 0.15)
-		produced += list(list("type" = "territory_reclaim", "zone_id" = zone_id))
+		var/list/rec_res = ia_reclaim_region_pylon(zone_id, target_region || "ashen_frontier")
+		produced += list(rec_res)
 	else if (contract_type == IA_CONTRACT_DECONSTRUCTION_RESEARCH)
 		produced = ia_resolve_deconstruction(src, owner, S)
 	else if (contract_type == IA_CONTRACT_KNOWLEDGE_COMPLETION)
 		if (owner && target_knowledge)
 			owner.grant_knowledge(target_knowledge, IA_KNOWLEDGE_RESEARCH, TRUE)
+			ia_cross_pollinate_variants(owner, target_knowledge)
 		produced += list(list("type" = "knowledge_unlocked", "knowledge_id" = target_knowledge))
+	else if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
+		var/mob/living/ia_citizen/apprentice = target_apprentice_id ? ia_citizen_get(target_apprentice_id) : null
+		if (istype(apprentice) && apprentice.alive && target_knowledge)
+			apprentice.grant_knowledge(target_knowledge, IA_KNOWLEDGE_TAUGHT, TRUE)
+			ia_discover_variant(apprentice, target_knowledge, IA_DISCOVER_ENCOUNTER)
+		produced += list(list("type" = "knowledge_taught", "apprentice_character_id" = target_apprentice_id, "knowledge_id" = target_knowledge))
+	else if (contract_type == IA_CONTRACT_ARTIFICE_RUNE)
+		var/obj/item/target_it = istype(artifice_item_ref) ? artifice_item_ref.resolve() : null
+		if (!istype(target_it) || QDELETED(target_it))
+			// Fallback to an unreserved item in owner's inventory or spawn a fresh arcane focus.
+			if (owner)
+				for (var/obj/item/I in owner.contents)
+					if (!QDELETED(I) && !I.is_reserved())
+						target_it = I
+						break
+			if (!target_it && owner)
+				target_it = new /obj/item/ia_crafted(owner, "iron_sword", "tempered", IA_QUALITY_FINE, 1, "iron_sword:tempered")
+				target_it.mana_capacity = 30
+		var/list/art_res = ia_artifice_bind_rune(target_it, artifice_rune_id, artifice_mana_allocation, zone_id)
+		produced += list(art_res)
 
 	var/list/wu_list = distribute_wu()
 	output_summary = list(

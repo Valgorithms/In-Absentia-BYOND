@@ -22,7 +22,7 @@ final class MigrationAndDomainTest extends TestCase
         $runner = new MigrationRunner($pdo, dirname(__DIR__) . '/migrations');
 
         $first = $runner->runPending();
-        self::assertSame(['001_init.sql', '002_discord_identity_and_ledger.sql'], $first);
+        self::assertSame(['001_init.sql', '002_discord_identity_and_ledger.sql', '003_phases_2_to_6.sql'], $first);
 
         $second = $runner->runPending();
         self::assertSame([], $second);
@@ -43,6 +43,10 @@ final class MigrationAndDomainTest extends TestCase
             'governance_policies',
             'research_trials',
             'contracts_read_model',
+            'audit_events',
+            'region_transfers',
+            'consumable_buffs',
+            'artificed_items',
         ] as $expected) {
             self::assertContains($expected, $tables);
         }
@@ -52,15 +56,19 @@ final class MigrationAndDomainTest extends TestCase
     {
         $loader = new GameDataLoader(dirname(__DIR__, 2) . '/data/gamedata');
 
-        self::assertCount(16, $loader->materials());
+        self::assertCount(10, $loader->catalogNames());
+        self::assertCount(21, $loader->materials());
         self::assertNotNull($loader->material('iron_ingot'));
-        self::assertCount(7, $loader->recipes());
+        self::assertCount(13, $loader->recipes());
         self::assertNotNull($loader->recipe('iron_sword:folded'));
         self::assertSame(4, $loader->skillpointCostForKnowledge('iron_sword:folded'));
-        self::assertCount(8, $loader->researchMaterials());
+        self::assertCount(12, $loader->researchMaterials());
         self::assertNotNull($loader->experimentalTrialSpace('iron_sword:folded'));
         self::assertCount(7, $loader->buildings());
         self::assertCount(4, $loader->species());
+        self::assertCount(5, $loader->consumables());
+        self::assertCount(6, $loader->runes());
+        self::assertCount(3, $loader->regions());
         self::assertTrue((bool) $loader->speciesById('ironhoof_strider')['allow_mount']);
     }
 

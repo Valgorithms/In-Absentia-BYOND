@@ -208,6 +208,71 @@
       "base_value_wu": 12,
       "tags": ["reagent", "metallurgy", "arcane_metallurgy", "tier_2"],
       "description": "Alchemically purified borax infused with trace mana dust for high-tier folding and mithril work."
+    },
+    "mithril_ingot": {
+      "id": "mithril_ingot",
+      "name": "Mithril Ingot",
+      "classification": "Refined Metal",
+      "tier": 3,
+      "weight": 2.2,
+      "stackable": true,
+      "max_stack": 25,
+      "mana_capacity": 240,
+      "base_value_wu": 65,
+      "tags": ["metal", "ingot", "arcane_metal", "smithing", "tier_3"],
+      "description": "Feather-light silver-blue ingot refined from mithril ore, capable of holding dense artificing runes."
+    },
+    "grain": {
+      "id": "grain",
+      "name": "Hearth Grain",
+      "classification": "Provision",
+      "tier": 1,
+      "weight": 1.0,
+      "stackable": true,
+      "max_stack": 100,
+      "mana_capacity": 2,
+      "base_value_wu": 1,
+      "tags": ["food_ingredient", "cooking", "tier_1"],
+      "description": "Hardy ward-grown wheat milled for settlement baking and provisions."
+    },
+    "wild_herbs": {
+      "id": "wild_herbs",
+      "name": "Wild Frontier Herbs",
+      "classification": "Botanical",
+      "tier": 1,
+      "weight": 0.4,
+      "stackable": true,
+      "max_stack": 50,
+      "mana_capacity": 18,
+      "base_value_wu": 4,
+      "tags": ["botanical", "apothecary", "cooking", "tier_1"],
+      "description": "Aromatic medicinal sprigs gathered along warded frontier edges for tonics and ward salves."
+    },
+    "arcane_essence": {
+      "id": "arcane_essence",
+      "name": "Arcane Essence",
+      "classification": "Arcane",
+      "tier": 2,
+      "weight": 0.2,
+      "stackable": true,
+      "max_stack": 50,
+      "mana_capacity": 90,
+      "base_value_wu": 18,
+      "tags": ["arcane", "raid_drop", "artificing", "tier_2"],
+      "description": "Condensed mana residue recovered from banished demonspawn and ley flares."
+    },
+    "demon_ichor": {
+      "id": "demon_ichor",
+      "name": "Demon Ichor",
+      "classification": "Arcane",
+      "tier": 3,
+      "weight": 0.6,
+      "stackable": true,
+      "max_stack": 25,
+      "mana_capacity": 150,
+      "base_value_wu": 45,
+      "tags": ["arcane", "raid_drop", "reagent", "tier_3"],
+      "description": "Volatile obsidian-crimson ichor salvaged from defeated siege fiends; sought by master artificers."
     }
   }
 }

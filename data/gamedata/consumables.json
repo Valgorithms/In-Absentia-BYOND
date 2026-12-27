@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "consumables": {
+    "hearth_bread": {
+      "id": "hearth_bread",
+      "name": "Hearth Bread",
+      "category": "food",
+      "tier": 1,
+      "weight": 0.4,
+      "non_lethal": true,
+      "stamina_regen_mult": 1.25,
+      "efficiency_bonus": 0.03,
+      "duration_sec": 1800,
+      "miasma_resist": 0.0,
+      "discipline_bonus": {},
+      "mana_restore": 0,
+      "description": "Warm stone-oven loaf baked from Ironhaven grain; steadies stamina recovery during long shifts."
+    },
+    "spiced_stew": {
+      "id": "spiced_stew",
+      "name": "Spiced Frontier Stew",
+      "category": "food",
+      "tier": 2,
+      "weight": 0.7,
+      "non_lethal": true,
+      "stamina_regen_mult": 1.45,
+      "efficiency_bonus": 0.06,
+      "duration_sec": 2400,
+      "miasma_resist": 0.1,
+      "discipline_bonus": {
+        "smithing": 0.05,
+        "masonry": 0.05
+      },
+      "mana_restore": 0,
+      "description": "Hearty braised meal seasoned with frontier herbs; fortifies laborers through heavy physical contracts."
+    },
+    "vigor_tonic": {
+      "id": "vigor_tonic",
+      "name": "Vigor Tonic",
+      "category": "apothecary",
+      "tier": 2,
+      "weight": 0.3,
+      "non_lethal": true,
+      "stamina_regen_mult": 1.75,
+      "efficiency_bonus": 0.1,
+      "duration_sec": 1200,
+      "miasma_resist": 0.15,
+      "discipline_bonus": {
+        "smithing": 0.08,
+        "carpentry": 0.08
+      },
+      "mana_restore": 5,
+      "description": "Concentrated herbal draught brewed at an analysis bench to sharply accelerate stamina recovery and labor precision."
+    },
+    "mana_draught": {
+      "id": "mana_draught",
+      "name": "Mana Draught",
+      "category": "apothecary",
+      "tier": 2,
+      "weight": 0.3,
+      "non_lethal": true,
+      "stamina_regen_mult": 1.15,
+      "efficiency_bonus": 0.08,
+      "duration_sec": 1500,
+      "miasma_resist": 0.2,
+      "discipline_bonus": {
+        "arcanism": 0.15,
+        "apothecary": 0.08
+      },
+      "mana_restore": 35,
+      "description": "Shimmering crystal-distilled elixir that steadies mental focus during Chalice channeling and rune artificing."
+    },
+    "ward_salve": {
+      "id": "ward_salve",
+      "name": "Ward Salve",
+      "category": "apothecary",
+      "tier": 2,
+      "weight": 0.25,
+      "non_lethal": true,
+      "stamina_regen_mult": 1.1,
+      "efficiency_bonus": 0.02,
+      "duration_sec": 1800,
+      "miasma_resist": 0.55,
+      "discipline_bonus": {
+        "masonry": 0.05,
+        "arcanism": 0.05
+      },
+      "mana_restore": 10,
+      "description": "Copper-flecked botanical balm applied before frontier expeditions or raid breach repairs to repel Miasma."
+    }
+  },
+  "housing_tiers": {
+    "bedroll": {
+      "id": "bedroll",
+      "name": "Camp Bedroll",
+      "tier": 1,
+      "rest_regen_mult": 1.25,
+      "max_occupants": 1,
+      "building_type": null,
+      "miasma_shelter": 0.1,
+      "description": "Simple canvas roll laid near a workshop; offers modest rest recovery when no cottage bunk is free."
+    },
+    "cottage_bunk": {
+      "id": "cottage_bunk",
+      "name": "Cottage Bunk",
+      "tier": 2,
+      "rest_regen_mult": 1.6,
+      "max_occupants": 4,
+      "building_type": "housing_cottage",
+      "miasma_shelter": 0.8,
+      "description": "Sheltered timber bunk inside a Housing Cottage providing dependable in-absentia stamina recovery."
+    },
+    "guild_quarters": {
+      "id": "guild_quarters",
+      "name": "Guild Quarters",
+      "tier": 3,
+      "rest_regen_mult": 2.0,
+      "max_occupants": 4,
+      "building_type": "guild_sanctum",
+      "miasma_shelter": 1.0,
+      "description": "Warded residential chambers maintained for guild artisans and arcanists."
+    },
+    "noble_manor": {
+      "id": "noble_manor",
+      "name": "Council Manor Suite",
+      "tier": 4,
+      "rest_regen_mult": 2.5,
+      "max_occupants": 2,
+      "building_type": "town_hall",
+      "miasma_shelter": 1.0,
+      "description": "Upper-storey stone quarters above the Town Hall offering peak rest recovery and full Chalice ward protection."
+    }
+  }
+}

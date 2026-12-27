@@ -1,11 +1,11 @@
 # Development Status & Roadmap
 
 <div class="ia-callout ia-callout--status">
-  <div class="ia-callout-title">Active Implementation: Phase 0 &amp; Phase 1 Vertical Slice ("Ironhaven Core")</div>
+  <div class="ia-callout-title">Active Implementation: Phases 0–6 Vertical &amp; Full-Stack Build</div>
   <p>
-    In Absentia has transitioned from design documents into an active, executable multi-runtime
-    implementation in <strong><code>Valgorithms/In-Absentia-BYOND</code></strong> (AGPL-3.0, built on
-    the pinned <code>valzargaming/civ13-core</code> submodule) alongside the companion
+    In Absentia is actively implemented and verified across all four runtimes in
+    <strong><code>Valgorithms/In-Absentia-BYOND</code></strong> (AGPL-3.0, pinned
+    <code>valzargaming/civ13-core</code> submodule) and its companion
     <strong><code>Valgorithms/DiscordPHP-IA</code></strong> Components V2 bot (MIT).
   </p>
 </div>
@@ -13,38 +13,28 @@
 ## What Exists Today
 
 ### Unified Monorepo (`Valgorithms/In-Absentia-BYOND`)
-- **Pinned `civ13-core` Submodule (`core/`)**: Reuses `civ13-core` datums (`lazy_ref`, `repository`, `hooks`), `tech_levels`, `rounds/rulesets`, `env_sim` (Miasma &amp; Chalice ward aura), `mfd`, `agent_api` (`swift=1`), `discord_link` / `discord_bridge` / `discord_activity`, and 64-bit `savestream` without modifying `core/`.
-- **Shared Game Data (`data/gamedata/*.json`)**: Deterministic schemas for `materials.json`, `recipes.json`, `research_materials.json`, `buildings.json`, and `species.json` consumed by both BYOND and ReactPHP.
-- **BYOND Simulation (`in_absentia.dme`, `code/`, `maps/`, `icons/`)**:
-  - `/datum/core_hooks/in_absentia`, 3-layer `/mob/living/ia_citizen`, `/datum/ia_contract` + `SScontracts` + `/datum/component/contract_worker` (*in absentia* puppet), Ironhaven Core settlement (Town Hall + Chalice, Basic Forge + Anvil + Stockpile, Analysis Bench, Guild Sanctum, Miasma perimeter), 3-path research engine, MFD consoles, `ia_*` Agent API actions, and automated DreamDaemon smoke probes (`tools/run_smoke.py`).
+- **Pinned `civ13-core` Submodule (`core/`)**: Zero-edit integration via `/datum/core_hooks/in_absentia` covering `lazy_ref`, `repository`, `tech_levels`, `rounds/rulesets`, `env_sim` (Miasma + Chalice ward aura + Mana Storms), multi-storey `storeys` + `free_view`, `limbs`, `vehicles/turn_swing`, `save_stream` + `unloaded_store`, `regions` + `transfer_agent`, `mfd`, `agent_api` (`swift=1`), `discord_link` / `discord_bridge` / `discord_voice` / `discord_tickets` / `discord_activity`.
+- **Shared Game Data (`data/gamedata/*.json` — 10 Catalogs)**: `materials.json`, `recipes.json`, `research_materials.json`, `buildings.json`, `species.json`, `consumables.json`, `runes.json`, `raids.json`, `governance.json`, and `regions.json` — cross-reference validated and loaded deterministically by both BYOND and ReactPHP.
+- **BYOND World (`in_absentia.dme`, `code/`, `maps/`, `icons/`)**:
+  - Multi-storey `ironhaven_src.dmm` (Vault Cellar, Ground Ironhaven + Frontier, Upper Council Hall) + `maps/storeys.json`, 3-layer `/mob/living/ia_citizen`, `/datum/ia_contract` + `SScontracts` + *in absentia* `contract_worker`, 64-bit stream persistence + `catch_up_elapsed()`, consumables &amp; housing rest buffs, supply wagons &amp; rideable mounts, 3-path Research + Variant Discovery + `TEACH_KNOWLEDGE` mentorship, `SSraids` Demonspawn waves + Miasma wall-breach pauses, `RECLAIM_TERRITORY` + multi-region transfer, `ARTIFICE_RUNE` + Mana Storms, MFD consoles, 25 `ia_*` Agent API actions, and offline smoke suite (`tools/run_smoke.py`).
 - **ReactPHP Gateway &amp; ACID Ledger Sidecar (`sidecar/`, `docker-compose.yml`)**:
-  - Full `/api/v1/*` HTTP + WebSocket server (`openapi.yaml`), PostgreSQL + SQLite dual-driver migrations (`001_init.sql`, `002_discord_identity_and_ledger.sql`), async/mockable BYOND `world/Topic` client (`swift=1`), idempotent double-entry WU ledger, Account Knowledge Library &amp; Skillpoints service, Market &amp; Governance services, and offline PHPUnit suite.
+  - Full `/api/v1/*` HTTP + live RFC 6455 WebSocket + SSE (`/api/v1/events/stream`) server with 1:1 `openapi.yaml` parity, PostgreSQL + SQLite dual-driver migrations (`001`–`003`), `ia-sidecars.php` supervisor, `TopicClient` (`swift=1`), idempotent double-entry WU ledger, audit snapshots, concurrency tests, PHPUnit suite, and a **real DreamDaemon &harr; Gateway loopback E2E runner** (`sidecar/bin/run-live-e2e.php`).
 - **Discord Activity Plugin (`activity-plugin/`)**:
-  - Zero-core-edit Node ESM plugin + strict CSP-safe drawer UI (`Contracts`, `Craft`, `Research`, `Civic`, `Legacy`) extending `core/tools/discord_activity/server.mjs`, verified with `node --test`.
-- **Cross-Platform CI (`.github/workflows/ci.yml`)**:
-  - Zero-error/zero-warning DreamMaker compilation and offline smoke probes on Linux &amp; Windows, `civ13-core` `check_refs` and `check_storey_lookups` ratchets, sidecar PHPUnit suite, and Activity plugin `node --test`.
-- **Player &amp; Architecture Wiki (`wiki/`)**: This mdBook documentation site.
+  - Zero-core-edit Node ESM plugin with authenticated SSE streaming (`/api/ia/stream`) and a 7-tab CSP-safe drawer (**Contracts**, **Craft/Artifice/Teach**, **Research**, **Civic/Raids/Regions**, **Market**, **Governance**, **Legacy**) verified with `node --test`.
+- **Operations, Assets &amp; CI**:
+  - `tools/assets/packs.json` (`civ13-core` `build_packs.py` schema), `config/byond-server-manager.example.json` (Discord Social SDK presence &amp; voice lobbies), `.github/workflows/ci.yml`, `.github/workflows/wiki.yml`, and this mdBook wiki.
 
 ### Companion Discord Bot (`Valgorithms/DiscordPHP-IA`)
-- **Discord Components V2 (`IS_COMPONENTS_V2`)**: User-installable `/ia dashboard`, `/ia craft`, `/ia research` (with Experimental Trial Modal &amp; Research Journal `File` export), `/ia legacy`, `/ia verify`, `/ia play`, and self-updating Guild Civic Boards with stateless `custom_id` routing and offline V2 payload auditing.
+- Full **Discord Components V2 (`IS_COMPONENTS_V2`)** user-installable &amp; guild bot (`/ia dashboard`, `/ia craft`, `/ia research`, `/ia civic`, `/ia legacy`, `/ia market`, `/ia govern`, `/ia raid`, `/ia artifice`, `/ia verify`, `/ia play`), stateless `custom_id` routing, `discord_link` / `discord_bridge` / `discord_voice` / `discord_tickets` adapters, standalone CI, PHPUnit tests, and automated Components V2 payload auditing (`0 errors, 0 warnings`).
 
-## Phased Implementation Roadmap
+## Phased Delivery Status
 
-| Phase | Milestone Goal | Key Scope | Status |
-|---|---|---|---|
-| **Phase 0: Scaffolding &amp; CI** | Repo bootstrap &amp; pinned `civ13-core` | Submodule `core/`, `in_absentia.dme`, `data/gamedata/*.json`, `sidecar/` gateway foundation, cross-platform CI, updated wiki. | <span class="ia-badge ia-badge--implemented">Implemented</span> |
-| **Phase 1: Ironhaven Core Vertical Slice** | End-to-end playable loop across BYOND + Discord | Town Hall + Chalice + Forge + Analysis Bench, 3-layer characters, crafting &amp; Chalice contracts, *in absentia* worker puppet, `/api/v1/*` Gateway, Discord Activity drawer, and Components V2 bot views. | <span class="ia-badge ia-badge--wip">Active Vertical Slice</span> |
-| **Phase 2: World, Commitment &amp; Miasma** | Full tactical depth &amp; persistence | All 4 commitment categories, all 4 pause reasons &amp; decay, startup/continuation costs, cancellation recovery, multi-contributor modes, `env_sim` Miasma breaches, 64-bit `savestream` + lazy catch-up, encumbrance &amp; mounts. | <span class="ia-badge ia-badge--wip">Foundation Wired</span> |
-| **Phase 3: Three-Path Research &amp; Variants** | Discovery &amp; knowledge economy | Deconstruction, Experimental Trials + Research Journal + Discord V2 Trial Modal, passive drops, Knowledge Completion, tradeable Research Materials, variant discovery. | <span class="ia-badge ia-badge--wip">Foundation Wired</span> |
-| **Phase 4: Economy, Market &amp; Legacy** | WU economy &amp; mortal reincarnation loop | Double-entry `wu_transactions`, market escrow, direct transfers, Guild Mage Reincarnation Altar, permanent death &amp; voluntary retirement, Skillpoint refunds, Account Knowledge Library, unlockable species. | <span class="ia-badge ia-badge--wip">Foundation Wired</span> |
-| **Phase 5: Scheduled Raids, Governance &amp; Multi-Region** | Cooperative threat &amp; political meta-game | `SSraids` demonspawn waves, structural damage &amp; wall repair contracts, Governance elections/taxation/treasury policies, Miasma territory reclamation to linked `civ13-core` regions. | <span class="ia-badge ia-badge--designed">Planned</span> |
-| **Phase 6: Artificing, Polish &amp; Public Bot Audit** | Magic depth, performance &amp; open API guarantee | Mana infusion &amp; over-infusion blowback, rune artificing, CDN asset packs, `byond-server-manager` + Discord Social SDK presence/voice, live `curl`-only playthrough &amp; load audit. | <span class="ia-badge ia-badge--designed">Planned</span> |
-
-## Architectural Decisions Settled
-
-Several open questions from the original `01-game-design.md` specification are now resolved in the unified architecture:
-
-- **Unified Simulation + Ledger Split**: Replaced the earlier dual Go/PHP backends and custom `webview-bun` shell with **BYOND (`civ13-core`)** + **ReactPHP Gateway/Ledger Sidecar** + **Discord Activity &amp; Components V2 Bot**.
-- **Shared JSON Game Data**: Recipes, materials, research spaces, buildings, and species live in `data/gamedata/*.json` and are loaded deterministically by both runtimes.
-- **Database Strategy**: PostgreSQL 16 in production (`docker-compose.yml`) paired with an automatic SQLite PDO adapter for zero-dependency offline CI and unit/integration tests.
-- **Licensing Boundary**: The BYOND game monorepo (`In-Absentia-BYOND`) is licensed under **AGPL-3.0** matching `civ13-core`, while the companion bot (`DiscordPHP-IA`) communicates strictly over network APIs and stays **MIT**.
+| Phase | Milestone Goal | Status |
+|---|---|---|
+| **Phase 0: Scaffolding &amp; CI** | Repo bootstrap, pinned `civ13-core`, shared JSON schemas, cross-platform CI | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 1: Ironhaven Core Vertical Slice** | Playable Ironhaven settlement, contracts, *in absentia* puppet, `/api/v1/*`, Activity &amp; V2 Bot | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 2: World, Commitment &amp; Miasma** | Multi-storey map, 64-bit stream saves + catch-up, consumables/housing, wagons/mounts, Miasma breaches | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 3: Three-Path Research &amp; Mentorship** | Deconstruction, experimental trials + journal, passive drops, variant discovery, formal teaching | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 4: Economy, Market &amp; Legacy** | Double-entry WU ledger, market escrow, transfers, Guild Mage reincarnation, Skillpoints &amp; Library | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 5: Scheduled Raids, Governance &amp; Multi-Region** | `SSraids` Demonspawn waves, wall breach &amp; repair loop, offices/elections/policies, Miasma reclamation &amp; region transfer | <span class="ia-badge ia-badge--implemented">Implemented</span> |
+| **Phase 6: Artificing, Streaming &amp; Bot Audit** | Rune artificing &amp; instability, Mana Storms, live WS/SSE streaming, asset packs, launcher config, live DreamDaemon E2E | <span class="ia-badge ia-badge--implemented">Implemented</span> |

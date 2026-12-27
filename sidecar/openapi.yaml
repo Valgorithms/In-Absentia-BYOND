@@ -98,6 +98,16 @@ paths:
       security: []
       responses:
         "200": { description: Healthy }
+  /api/v1/gamedata/{catalog}:
+    get:
+      summary: Fetch one of the 10 shared gamedata JSON catalogs (materials, recipes, research-materials, buildings, species, consumables, runes, raids, governance, regions)
+      parameters:
+        - name: catalog
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Catalog payload }
   /api/v1/auth/register:
     post:
       summary: Register an email/password account (with optional BYOND ckey / Discord ID)
@@ -288,6 +298,36 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Research discoveries }
+  /api/v1/characters/{id}/discoveries:
+    get:
+      summary: Combined variant discoveries and research material discoveries for a character
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character discoveries }
+  /api/v1/characters/{id}/consume:
+    post:
+      summary: Consume a food or apothecary item (dispatches ia_consume_item and records non-lethal buff)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Buff applied }
+  /api/v1/characters/{id}/transfer:
+    post:
+      summary: Transfer a living character across regions (dispatches ia_region_transfer)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Transfer recorded }
   /api/v1/contracts:
     get:
       summary: List contracts (filterable by zone_id, status, contribution_mode, character_id)
@@ -297,6 +337,21 @@ paths:
       summary: Declare a new contract (dispatches ia_contract_create to BYOND)
       responses:
         "201": { description: Contract created }
+  /api/v1/contracts/artifice:
+    post:
+      summary: Declare an ARTIFICE_RUNE contract binding a rune into a mana-infused item (ia_artifice_rune)
+      responses:
+        "201": { description: Artifice contract created }
+  /api/v1/contracts/teach:
+    post:
+      summary: Declare a TEACH_KNOWLEDGE mentorship contract (ia_teach_knowledge)
+      responses:
+        "201": { description: Teaching contract created }
+  /api/v1/contracts/reclaim:
+    post:
+      summary: Declare an OPEN RECLAIM_TERRITORY ward-pylon contract (ia_reclaim_territory)
+      responses:
+        "201": { description: Reclamation contract created }
   /api/v1/contracts/{id}:
     get:
       summary: Inspect contract effort bucket, contributors, inputs, and warnings
@@ -512,11 +567,39 @@ paths:
       summary: Recent world events (raids, policies, milestones)
       responses:
         "200": { description: World events }
+  /api/v1/world/raids:
+    get:
+      summary: List scheduled, active, and resolved Demonspawn Raids
+      responses:
+        "200": { description: Raids list }
   /api/v1/world/raids/next:
     get:
       summary: Next scheduled Demonspawn Raid window and threat scaling factors
       responses:
         "200": { description: Next scheduled raid }
+  /api/v1/world/raids/trigger:
+    post:
+      summary: Trigger a Demonspawn Raid on a zone (admin X-Gateway-Secret or zone office holder; dispatches ia_raid_trigger)
+      security:
+        - gatewaySecret: []
+        - bearerAuth: []
+      responses:
+        "201": { description: Raid triggered }
+  /api/v1/world/regions:
+    get:
+      summary: List multi-region shard manifest merged with active zone telemetry
+      responses:
+        "200": { description: Regions list }
+  /api/v1/audit/events:
+    get:
+      summary: Query immutable audit events (before/after JSON snapshots) scoped to the caller account
+      responses:
+        "200": { description: Audit events }
+  /api/v1/events/stream:
+    get:
+      summary: Live Server-Sent Events (SSE) stream subscribing to world, zone:{id}, and character:{id} events
+      responses:
+        "200": { description: text/event-stream }
   /api/v1/market/listings:
     get:
       summary: List WU market listings

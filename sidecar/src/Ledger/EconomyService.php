@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace InAbsentia\Sidecar\Ledger;
 
+use InAbsentia\Sidecar\Bridge\TopicClient;
 use InAbsentia\Sidecar\Database\Uuid;
 use InAbsentia\Sidecar\Domain\WorkUnit;
 use InAbsentia\Sidecar\Security\HttpException;
@@ -14,6 +15,8 @@ final class EconomyService
     public function __construct(
         private readonly PDO $pdo,
         private readonly AccountService $accounts,
+        private readonly ?TopicClient $topicClient = null,
+        private readonly ?AuditService $audit = null,
     ) {
     }
 
@@ -183,13 +186,16 @@ final class EconomyService
             throw $e;
         }
 
-        return [
+        $res = [
             'transaction_id' => $txId,
             'from_character_id' => $fromCharacterId,
             'to_character_id' => $toCharacterId,
             'amount_wu' => $amount,
             'reason' => $memo,
         ];
+        $this->audit?->record($accountId, $fromCharacterId, 'wu_transaction', $txId, 'wu.transfer', null, $res);
+
+        return $res;
     }
 
     /**
@@ -370,9 +376,31 @@ final class EconomyService
             throw $e;
         }
 
+        $settled = $this->getListing($listingId);
+        $byondDelivery = null;
+        if ($this->topicClient !== null) {
+            try {
+                $byondDelivery = $this->topicClient->marketDeliver([
+                    'listing_id' => $listingId,
+                    'seller_character_id' => (string) $listing['seller_id'],
+                    'buyer_character_id' => $buyerCharacterId,
+                    'item_id' => (string) $listing['item_id'],
+                    'item_type' => (string) $listing['item_type'],
+                    'quantity' => (int) $listing['quantity'],
+                    'quality' => $listing['quality'],
+                    'variant' => $listing['item_subtype'],
+                ], $buyerCharacterId);
+            } catch (\Throwable $e) {
+                $byondDelivery = ['delivered' => false, 'detail' => $e->getMessage()];
+            }
+        }
+
+        $this->audit?->record($accountId, $buyerCharacterId, 'market_listing', $listingId, 'market.buy', ['status' => 'active'], $settled);
+
         return [
-            'listing' => $this->getListing($listingId),
+            'listing' => $settled,
             'transaction_id' => $txId,
+            'byond_delivery' => $byondDelivery,
         ];
     }
 
@@ -414,6 +442,33 @@ final class EconomyService
             'transaction_count' => $txCount,
             'transaction_volume_wu' => round($txVolume, 6),
             'active_market_listings' => $activeListings,
+        ];
+    }
+
+    /**
+     * Verify double-entry conservation invariant across all wu_transactions:
+     * total minted from CONTRACT sources equals net change across CHARACTER wallets + TREASURY balances.
+     *
+     * @return array{balanced: bool, minted_wu: float, net_character_wu: float, net_treasury_wu: float, delta: float}
+     */
+    public function verifyDoubleEntryInvariant(): array
+    {
+        $minted = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'CONTRACT'")->fetchColumn() ?: 0.0);
+        $charCredits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE to_type = 'CHARACTER'")->fetchColumn() ?: 0.0);
+        $charDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'CHARACTER'")->fetchColumn() ?: 0.0);
+        $treasuryCredits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE to_type = 'TREASURY'")->fetchColumn() ?: 0.0);
+        $treasuryDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'TREASURY'")->fetchColumn() ?: 0.0);
+
+        $netChar = round($charCredits - $charDebits, 6);
+        $netTreasury = round($treasuryCredits - $treasuryDebits, 6);
+        $delta = round(($netChar + $netTreasury) - $minted, 6);
+
+        return [
+            'balanced' => abs($delta) < 0.0001,
+            'minted_wu' => round($minted, 6),
+            'net_character_wu' => $netChar,
+            'net_treasury_wu' => $netTreasury,
+            'delta' => $delta,
         ];
     }
 

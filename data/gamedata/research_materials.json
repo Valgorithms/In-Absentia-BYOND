@@ -104,6 +104,54 @@
       "max_stack": 100,
       "tradeable": true,
       "description": "Arcane lattice measurements mapping how mithril ore binds and channels ambient mana."
+    },
+    "technique_research:apothecary": {
+      "id": "technique_research:apothecary",
+      "name": "Apothecary Distillation Monograph",
+      "category": "technique_research",
+      "discipline": "apothecary",
+      "tier": 1,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Botanical extraction ratios, oil carriers, and mana-infusion steep times for vigor and ward brews."
+    },
+    "technique_research:wainwright": {
+      "id": "technique_research:wainwright",
+      "name": "Wainwright Axle & Joinery Plans",
+      "category": "technique_research",
+      "discipline": "carpentry",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Load-bearing wheel dish angles, ash spokes, and greased iron hubs for frontier supply wagons."
+    },
+    "technique_research:rune_binding": {
+      "id": "technique_research:rune_binding",
+      "name": "Rune-Binding Primer",
+      "category": "technique_research",
+      "discipline": "arcanism",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Geometric mana-load balancing equations preventing over-infusion ruptures during artificing."
+    },
+    "technique_research:mentorship": {
+      "id": "technique_research:mentorship",
+      "name": "Guild Pedagogy Notes",
+      "category": "technique_research",
+      "discipline": "civic",
+      "tier": 1,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Structured apprenticeship curricula accelerating formal Knowledge transfer between citizens."
     }
   },
   "deconstruction_drop_tables": {
@@ -212,6 +260,44 @@
           "max_qty": 1
         }
       ]
+    },
+    "mithril_blade:folded": {
+      "discipline": "smithing",
+      "effort_per_cycle": 55,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "material_research:mithril_crystallography",
+          "base_chance": 0.55,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "research_material_id": "technique_research:fold_forging",
+          "base_chance": 0.40,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:rune_binding",
+          "base_chance": 0.25,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "supply_wagon:build": {
+      "discipline": "carpentry",
+      "effort_per_cycle": 35,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "technique_research:wainwright",
+          "base_chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
     }
   },
   "passive_drop_relevance": {
@@ -257,6 +343,11 @@
         "research_material_id": "material_research:mithril_crystallography",
         "base_passive_chance": 0.012,
         "relevance": 0.8
+      },
+      {
+        "research_material_id": "technique_research:rune_binding",
+        "base_passive_chance": 0.015,
+        "relevance": 0.85
       }
     ],
     "masonry": [
@@ -264,6 +355,34 @@
         "research_material_id": "technique_research:casting",
         "base_passive_chance": 0.008,
         "relevance": 0.3
+      }
+    ],
+    "apothecary": [
+      {
+        "research_material_id": "technique_research:apothecary",
+        "base_passive_chance": 0.02,
+        "relevance": 0.9
+      }
+    ],
+    "carpentry": [
+      {
+        "research_material_id": "technique_research:wainwright",
+        "base_passive_chance": 0.018,
+        "relevance": 0.85
+      }
+    ],
+    "cooking": [
+      {
+        "research_material_id": "technique_research:apothecary",
+        "base_passive_chance": 0.008,
+        "relevance": 0.35
+      }
+    ],
+    "civic": [
+      {
+        "research_material_id": "technique_research:mentorship",
+        "base_passive_chance": 0.02,
+        "relevance": 0.9
       }
     ]
   },
@@ -472,6 +591,115 @@
         "miss": {
           "min_matches": 0,
           "observation": "Mana discharges chaotically into the bench with no readable crystal pattern.",
+          "rewards": []
+        }
+      }
+    },
+    "artifice_rune:bind": {
+      "id": "artifice_rune:bind",
+      "name": "Rune-Binding Harmonic Trials",
+      "discipline": "arcanism",
+      "min_expertise": 12.0,
+      "prerequisite_knowledge": [
+        "chalice_refill:channel"
+      ],
+      "required_workstation": "analysis_bench",
+      "trial_materials": {
+        "copper": 1,
+        "mana_crystal": 1,
+        "refined_flux": 1
+      },
+      "effort_per_trial": 30,
+      "parameter_options": {
+        "etching_depth": ["shallow", "balanced", "deep"],
+        "channel_geometry": ["spiral", "lattice", "radial"],
+        "infusion_rate": ["trickle", "steady", "surge"],
+        "grounding": ["none", "copper_wire", "stone_anchor"]
+      },
+      "hidden_solution": {
+        "etching_depth": "balanced",
+        "channel_geometry": "lattice",
+        "infusion_rate": "steady",
+        "grounding": "copper_wire"
+      },
+      "outcomes": {
+        "close_match": {
+          "min_matches": 4,
+          "observation": "The rune lattice locks cleanly under steady copper grounding without thermal feedback.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:rune_binding",
+              "chance": 0.90,
+              "quantity": 1
+            }
+          ]
+        },
+        "partial_match": {
+          "min_matches": 2,
+          "observation": "Mana circulates partway through the glyph before bleeding off; check grounding or channel geometry.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:rune_binding",
+              "chance": 0.35,
+              "quantity": 1
+            }
+          ]
+        },
+        "miss": {
+          "min_matches": 0,
+          "observation": "The rune fractured with a sharp static snap; lower infusion rate and recalibrate channels.",
+          "rewards": []
+        }
+      }
+    },
+    "vigor_tonic:brew": {
+      "id": "vigor_tonic:brew",
+      "name": "Vigor Tonic Decoction Trials",
+      "discipline": "apothecary",
+      "min_expertise": 4.0,
+      "prerequisite_knowledge": [],
+      "required_workstation": "analysis_bench",
+      "trial_materials": {
+        "wild_herbs": 2,
+        "oil": 1
+      },
+      "effort_per_trial": 18,
+      "parameter_options": {
+        "steep_heat": ["cold", "simmer", "boil"],
+        "carrier": ["water", "oil", "mana_brine"],
+        "herb_prep": ["whole", "crushed", "charred"]
+      },
+      "hidden_solution": {
+        "steep_heat": "simmer",
+        "carrier": "oil",
+        "herb_prep": "crushed"
+      },
+      "outcomes": {
+        "close_match": {
+          "min_matches": 3,
+          "observation": "A clear emerald extract condenses at a gentle simmer, retaining full restorative potency.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:apothecary",
+              "chance": 0.85,
+              "quantity": 1
+            }
+          ]
+        },
+        "partial_match": {
+          "min_matches": 2,
+          "observation": "Cloudy infusion with faint invigorating aroma; adjust heat or herb preparation.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:apothecary",
+              "chance": 0.35,
+              "quantity": 1
+            }
+          ]
+        },
+        "miss": {
+          "min_matches": 0,
+          "observation": "Bitter scorched sludge with no medicinal benefit.",
           "rewards": []
         }
       }

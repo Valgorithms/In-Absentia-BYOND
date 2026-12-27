@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "scaling": {
+    "schedule_interval_sec": 14400,
+    "warning_lead_sec": 900,
+    "base_threat_budget": 20,
+    "weights": {
+      "prosperity": 0.25,
+      "infrastructure": 0.3,
+      "avg_expertise": 0.2,
+      "stored_mana": 0.25
+    },
+    "chalice_mitigation_max": 0.5,
+    "defense_prestige_base": 25,
+    "failure_morale_penalty": 0.2,
+    "breach_miasma_inflow": 0.45
+  },
+  "archetypes": {
+    "ash_imp": {
+      "id": "ash_imp",
+      "name": "Ash Imp",
+      "tier": 1,
+      "hp": 35,
+      "wall_damage": 12,
+      "threat_weight": 4,
+      "miasma_aura": 0.15,
+      "ward_vulnerability": 1.3,
+      "loot_drops": [
+        {
+          "material_id": "coal",
+          "chance": 0.65,
+          "min_qty": 1,
+          "max_qty": 3
+        },
+        {
+          "material_id": "arcane_essence",
+          "chance": 0.25,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ],
+      "description": "Skittering cinder-born lesser fiend that swarms perimeter masonry and scorches timber scaffolds."
+    },
+    "miasma_hound": {
+      "id": "miasma_hound",
+      "name": "Miasma Hound",
+      "tier": 1,
+      "hp": 65,
+      "wall_damage": 20,
+      "threat_weight": 7,
+      "miasma_aura": 0.35,
+      "ward_vulnerability": 1.15,
+      "loot_drops": [
+        {
+          "material_id": "arcane_essence",
+          "chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "mana_crystal",
+          "chance": 0.2,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ],
+      "description": "Lean fog-stalking beast that trails corrosive Miasma through cracks in settlement ramparts."
+    },
+    "breach_brute": {
+      "id": "breach_brute",
+      "name": "Breach Brute",
+      "tier": 2,
+      "hp": 140,
+      "wall_damage": 55,
+      "threat_weight": 14,
+      "miasma_aura": 0.25,
+      "ward_vulnerability": 1.0,
+      "loot_drops": [
+        {
+          "material_id": "iron_ore",
+          "chance": 0.6,
+          "min_qty": 2,
+          "max_qty": 4
+        },
+        {
+          "material_id": "demon_ichor",
+          "chance": 0.4,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "material_id": "refined_flux",
+          "chance": 0.3,
+          "min_qty": 1,
+          "max_qty": 2
+        }
+      ],
+      "description": "Hulking horned siege-spawn built to shatter fortified stone walls and expose workshops to the frontier."
+    },
+    "dread_warden": {
+      "id": "dread_warden",
+      "name": "Dread Warden",
+      "tier": 3,
+      "hp": 260,
+      "wall_damage": 85,
+      "threat_weight": 26,
+      "miasma_aura": 0.6,
+      "ward_vulnerability": 0.85,
+      "loot_drops": [
+        {
+          "material_id": "demon_ichor",
+          "chance": 0.85,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "mithril_ore",
+          "chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "mana_crystal",
+          "chance": 0.7,
+          "min_qty": 2,
+          "max_qty": 4
+        }
+      ],
+      "description": "Armored abyssal commander drawn to prosperous settlements with high arcane reserves."
+    }
+  },
+  "prep_and_repair_templates": {
+    "reinforce_north_wall": {
+      "id": "reinforce_north_wall",
+      "name": "Reinforce Perimeter Walls",
+      "recipe_id": "stone_wall_repair:basic",
+      "contribution_mode": "OPEN",
+      "phase": "prep",
+      "description": "Cooperative masonry contract shoring up outer walls ahead of a scheduled demonspawn wave."
+    },
+    "charge_ward_chalice": {
+      "id": "charge_ward_chalice",
+      "name": "Overcharge Town Hall Chalice",
+      "recipe_id": "chalice_refill:channel",
+      "contribution_mode": "OPEN",
+      "phase": "prep",
+      "description": "Collective arcane channeling to maximize Chalice ward mitigation before demonspawn arrive."
+    },
+    "emergency_breach_repair": {
+      "id": "emergency_breach_repair",
+      "name": "Seal Wall Breach",
+      "recipe_id": "stone_wall_repair:basic",
+      "contribution_mode": "OPEN",
+      "phase": "recovery",
+      "description": "Urgent OPEN repair contract to reseal breached masonry, clear Miasma seepage, and auto-resume paused workshops."
+    }
+  }
+}

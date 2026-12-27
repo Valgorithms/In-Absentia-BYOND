@@ -12,11 +12,13 @@ use InAbsentia\Sidecar\Database\DatabaseFactory;
 use InAbsentia\Sidecar\Database\MigrationRunner;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
+use InAbsentia\Sidecar\Ledger\AuditService;
 use InAbsentia\Sidecar\Ledger\ContractService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\GovernanceService;
 use InAbsentia\Sidecar\Ledger\KnowledgeService;
 use InAbsentia\Sidecar\Ledger\WorldService;
+use InAbsentia\Sidecar\Realtime\LiveSocketServer;
 use InAbsentia\Sidecar\Realtime\WebSocketHub;
 use InAbsentia\Sidecar\Security\RateLimiter;
 use InAbsentia\Sidecar\Security\TokenService;
@@ -63,6 +65,7 @@ if ($applied !== []) {
 $gamedata = new GameDataLoader($gamedataDir);
 $tokens = new TokenService($jwtSecret);
 $wsHub = new WebSocketHub();
+$audit = new AuditService($pdo);
 
 $byondHost = getenv('IA_BYOND_HOST') ?: '';
 $byondPort = (int) (getenv('IA_BYOND_PORT') ?: '0');
@@ -73,7 +76,7 @@ $topicClient = ($byondHost !== '' && $byondPort > 0 && $byondAgent !== '' && $by
     : null;
 
 $accounts = new AccountService($pdo, $tokens, $gamedata, $gatewaySecret);
-$economy = new EconomyService($pdo, $accounts);
+$economy = new EconomyService($pdo, $accounts, $topicClient, $audit);
 $governance = new GovernanceService($pdo, $accounts, $wsHub, $topicClient);
 $contracts = new ContractService($pdo, $accounts, $gamedata, $wsHub, $topicClient);
 $knowledge = new KnowledgeService($gamedata, $accounts);
@@ -95,14 +98,21 @@ $app = new GatewayApp(
     new RateLimiter(),
     $topicClient,
     $logger,
+    $audit,
+    $gatewaySecret,
 );
 
 $loop = Loop::get();
+$rawSocket = new SocketServer($listenAddr, [], $loop);
+$muxSocket = new LiveSocketServer(
+    $rawSocket,
+    $wsHub,
+    static fn (array $headers, array $query): ?array => $app->authenticateHeadersAndQuery($headers, $query)
+);
 $http = new HttpServer($loop, static fn (ServerRequestInterface $req) => $app->handle($req));
-$socket = new SocketServer($listenAddr, [], $loop);
-$http->listen($socket);
+$http->listen($muxSocket);
 
-$logger->info("In Absentia ReactPHP Gateway listening on http://{$listenAddr}", [
+$logger->info("In Absentia ReactPHP Gateway listening on http://{$listenAddr} (REST + SSE + RFC 6455 WS)", [
     'byond_bridge_configured' => $topicClient !== null,
 ]);
 

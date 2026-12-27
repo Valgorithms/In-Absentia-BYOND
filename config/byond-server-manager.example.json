@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "game": {
+    "id": "in_absentia",
+    "display_name": "In Absentia",
+    "repository": "Valgorithms/In-Absentia-BYOND",
+    "dme": "in_absentia.dme",
+    "dmb": "in_absentia.dmb",
+    "byond_pin_file": "core/tools/byond/version.json",
+    "asset_packs_config": "tools/assets/packs.json",
+    "asset_manifest_path": "dist/assets/manifest.json"
+  },
+  "regions": [
+    {
+      "id": "ironhaven",
+      "display_name": "Ironhaven Core",
+      "host": "127.0.0.1",
+      "port": 7710,
+      "trusted": true,
+      "invisible": true,
+      "doorman_sleep_enabled": false,
+      "agent_api_config": "config/agent-control.txt",
+      "save_dir": "data/saves/ironhaven",
+      "env": {
+        "IA_REGION_ID": "ironhaven",
+        "IA_GATEWAY_EVENTS_URL": "http://127.0.0.1:8080/internal/world-events",
+        "IA_GATEWAY_WEBHOOK_TOKEN": "REPLACE_WITH_WEBHOOK_TOKEN"
+      }
+    },
+    {
+      "id": "ashen_frontier",
+      "display_name": "Ashen Frontier",
+      "host": "127.0.0.1",
+      "port": 7711,
+      "trusted": true,
+      "invisible": true,
+      "doorman_sleep_enabled": true,
+      "agent_api_config": "config/agent-control.txt",
+      "save_dir": "data/saves/ashen_frontier",
+      "env": {
+        "IA_REGION_ID": "ashen_frontier",
+        "IA_GATEWAY_EVENTS_URL": "http://127.0.0.1:8080/internal/world-events",
+        "IA_GATEWAY_WEBHOOK_TOKEN": "REPLACE_WITH_WEBHOOK_TOKEN"
+      }
+    }
+  ],
+  "sidecars": {
+    "supervisor_script": "sidecar/bin/ia-sidecars.php",
+    "config_file": "sidecar/sidecars.example.json",
+    "gateway_url": "http://127.0.0.1:8080"
+  },
+  "discord_social_sdk": {
+    "enabled": true,
+    "application_id": "REPLACE_WITH_DISCORD_APP_ID",
+    "rich_presence": {
+      "enabled": true,
+      "show_zone": true,
+      "show_active_contract": true,
+      "allow_join_requests": true,
+      "large_image_key": "ironhaven_crest",
+      "small_image_key": "chalice_ward"
+    },
+    "voice_lobbies": {
+      "enabled": true,
+      "mode": "zone_and_proximity",
+      "roster_endpoint": "http://127.0.0.1:8081/discord_voice_roster",
+      "roster_key_env": "IA_DISCORD_VOICE_ROSTER_KEY",
+      "default_zones": [
+        "ironhaven_town_hall",
+        "ironhaven_forge",
+        "ashen_frontier_gate"
+      ]
+    },
+    "account_link": {
+      "verify_endpoint": "http://127.0.0.1:8081/discord_verify",
+      "webhook_key_env": "IA_DISCORD_LINK_WEBHOOK_KEY"
+    }
+  },
+  "lifecycle": {
+    "graceful_shutdown_countdown_sec": 30,
+    "save_before_stop": true,
+    "healthcheck_interval_sec": 15
+  }
+}

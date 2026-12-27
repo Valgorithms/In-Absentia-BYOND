@@ -30,6 +30,22 @@ final class GameDataLoader
     private array $buildings = [];
     /** @var array<string, array<string, mixed>> */
     private array $species = [];
+    /** @var array<string, array<string, mixed>> */
+    private array $consumables = [];
+    /** @var array<string, array<string, mixed>> */
+    private array $housingTiers = [];
+    /** @var array<string, array<string, mixed>> */
+    private array $runes = [];
+    /** @var array<string, mixed> */
+    private array $instabilityThresholds = [];
+    /** @var array<string, mixed> */
+    private array $raidsDoc = [];
+    /** @var array<string, mixed> */
+    private array $governanceDoc = [];
+    /** @var array<string, array<string, mixed>> */
+    private array $regions = [];
+    /** @var array<string, array<string, mixed>> */
+    private array $rawCatalogs = [];
 
     public function __construct(private readonly string $gamedataDir)
     {
@@ -39,14 +55,17 @@ final class GameDataLoader
     private function loadAll(): void
     {
         $materialsDoc = $this->readJson('materials.json');
+        $this->rawCatalogs['materials'] = $materialsDoc;
         $this->materials = is_array($materialsDoc['materials'] ?? null) ? $materialsDoc['materials'] : [];
 
         $recipesDoc = $this->readJson('recipes.json');
+        $this->rawCatalogs['recipes'] = $recipesDoc;
         $this->qualityTiers = is_array($recipesDoc['quality_tiers'] ?? null) ? array_values($recipesDoc['quality_tiers']) : [];
         $this->parents = is_array($recipesDoc['parents'] ?? null) ? $recipesDoc['parents'] : [];
         $this->recipes = is_array($recipesDoc['recipes'] ?? null) ? $recipesDoc['recipes'] : [];
 
         $researchDoc = $this->readJson('research_materials.json');
+        $this->rawCatalogs['research-materials'] = $researchDoc;
         $this->qualityMultipliers = is_array($researchDoc['quality_multipliers'] ?? null) ? $researchDoc['quality_multipliers'] : [];
         $this->researchMaterials = is_array($researchDoc['research_materials'] ?? null) ? $researchDoc['research_materials'] : [];
         $this->deconstructionTables = is_array($researchDoc['deconstruction_drop_tables'] ?? null) ? $researchDoc['deconstruction_drop_tables'] : [];
@@ -54,10 +73,34 @@ final class GameDataLoader
         $this->experimentalTrialSpaces = is_array($researchDoc['experimental_trial_spaces'] ?? null) ? $researchDoc['experimental_trial_spaces'] : [];
 
         $buildingsDoc = $this->readJson('buildings.json');
+        $this->rawCatalogs['buildings'] = $buildingsDoc;
         $this->buildings = is_array($buildingsDoc['buildings'] ?? null) ? $buildingsDoc['buildings'] : [];
 
         $speciesDoc = $this->readJson('species.json');
+        $this->rawCatalogs['species'] = $speciesDoc;
         $this->species = is_array($speciesDoc['species'] ?? null) ? $speciesDoc['species'] : [];
+
+        $consumablesDoc = $this->readJson('consumables.json');
+        $this->rawCatalogs['consumables'] = $consumablesDoc;
+        $this->consumables = is_array($consumablesDoc['consumables'] ?? null) ? $consumablesDoc['consumables'] : [];
+        $this->housingTiers = is_array($consumablesDoc['housing_tiers'] ?? null) ? $consumablesDoc['housing_tiers'] : [];
+
+        $runesDoc = $this->readJson('runes.json');
+        $this->rawCatalogs['runes'] = $runesDoc;
+        $this->runes = is_array($runesDoc['runes'] ?? null) ? $runesDoc['runes'] : [];
+        $this->instabilityThresholds = is_array($runesDoc['instability_thresholds'] ?? null) ? $runesDoc['instability_thresholds'] : [];
+
+        $raidsDoc = $this->readJson('raids.json');
+        $this->rawCatalogs['raids'] = $raidsDoc;
+        $this->raidsDoc = $raidsDoc;
+
+        $governanceDoc = $this->readJson('governance.json');
+        $this->rawCatalogs['governance'] = $governanceDoc;
+        $this->governanceDoc = $governanceDoc;
+
+        $regionsDoc = $this->readJson('regions.json');
+        $this->rawCatalogs['regions'] = $regionsDoc;
+        $this->regions = is_array($regionsDoc['regions'] ?? null) ? $regionsDoc['regions'] : [];
     }
 
     /**
@@ -79,6 +122,22 @@ final class GameDataLoader
         }
 
         return $decoded;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function catalog(string $slug): ?array
+    {
+        $normalized = str_replace('_', '-', strtolower(trim($slug)));
+
+        return $this->rawCatalogs[$normalized] ?? null;
+    }
+
+    /** @return list<string> */
+    public function catalogNames(): array
+    {
+        return array_keys($this->rawCatalogs);
     }
 
     /** @return array<string, array<string, mixed>> */
@@ -175,6 +234,66 @@ final class GameDataLoader
     public function speciesById(string $id): ?array
     {
         return $this->species[$id] ?? null;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function consumables(): array
+    {
+        return $this->consumables;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function consumable(string $id): ?array
+    {
+        return $this->consumables[$id] ?? null;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function housingTiers(): array
+    {
+        return $this->housingTiers;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function runes(): array
+    {
+        return $this->runes;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function rune(string $id): ?array
+    {
+        return $this->runes[$id] ?? null;
+    }
+
+    /** @return array<string, mixed> */
+    public function instabilityThresholds(): array
+    {
+        return $this->instabilityThresholds;
+    }
+
+    /** @return array<string, mixed> */
+    public function raidsConfig(): array
+    {
+        return $this->raidsDoc;
+    }
+
+    /** @return array<string, mixed> */
+    public function governanceConfig(): array
+    {
+        return $this->governanceDoc;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function regions(): array
+    {
+        return $this->regions;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function region(string $id): ?array
+    {
+        return $this->regions[$id] ?? null;
     }
 
     public function skillpointCostForKnowledge(string $knowledgeId): int
