@@ -43,7 +43,11 @@ $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ia_live_e2e_' . bin2hex(r
 mkdir($tempDir, 0775, true);
 $dbFile = $tempDir . DIRECTORY_SEPARATOR . 'e2e.sqlite';
 $ddLog = $tempDir . DIRECTORY_SEPARATOR . 'dd.log';
+$ddOutLog = $tempDir . DIRECTORY_SEPARATOR . 'dd.stdout.log';
+$ddErrLog = $tempDir . DIRECTORY_SEPARATOR . 'dd.stderr.log';
 $gwLog = $tempDir . DIRECTORY_SEPARATOR . 'gw.log';
+$gwErrLog = $tempDir . DIRECTORY_SEPARATOR . 'gw.stderr.log';
+$nullDev = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
 
 $jwtSecret = 'live-e2e-jwt-secret-' . bin2hex(random_bytes(16));
 $gwSecret = 'live-e2e-gw-secret-' . bin2hex(random_bytes(16));
@@ -99,24 +103,34 @@ try {
         'IA_GATEWAY_EVENTS_URL' => "http://127.0.0.1:{$gatewayPort}/internal/world-events",
         'IA_GATEWAY_WEBHOOK_TOKEN' => $whSecret,
     ]);
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $ddDir = dirname($ddBin);
+        $existingLd = (string) ($ddEnv['LD_LIBRARY_PATH'] ?? '');
+        $ddEnv['LD_LIBRARY_PATH'] = $existingLd !== '' ? ($ddDir . ':' . $existingLd) : $ddDir;
+    }
     $ddCmd = [$ddBin, $dmbPath, (string) $byondPort, '-trusted', '-log', $ddLog];
     if (PHP_OS_FAMILY === 'Windows') {
         $ddCmd[] = '-invisible';
         $ddCmd[] = '-close';
     }
     $ddPipes = [];
-    $ddProc = proc_open($ddCmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $ddPipes, $repoRoot, $ddEnv);
+    $ddProc = proc_open(
+        $ddCmd,
+        [
+            0 => ['file', $nullDev, 'r'],
+            1 => ['file', $ddOutLog, 'w'],
+            2 => ['file', $ddErrLog, 'w'],
+        ],
+        $ddPipes,
+        $repoRoot,
+        $ddEnv
+    );
     if (!is_resource($ddProc)) {
         throw new RuntimeException('Failed to start DreamDaemon.');
     }
-    foreach ($ddPipes as $p) {
-        if (is_resource($p)) {
-            fclose($p);
-        }
-    }
     $procs[] = $ddProc;
 
-    waitForTcp('127.0.0.1', $byondPort, 15.0, 'DreamDaemon');
+    waitForTcp('127.0.0.1', $byondPort, 20.0, 'DreamDaemon', $ddProc);
 
     // 2. Launch real ReactPHP ia-gateway.php pointing at real DreamDaemon
     $gwEnv = array_merge($_ENV, getenv(), [
@@ -133,12 +147,19 @@ try {
     ]);
     $gwCmd = [PHP_BINARY, $repoRoot . DIRECTORY_SEPARATOR . 'sidecar' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'ia-gateway.php'];
     $gwPipes = [];
-    $gwProc = proc_open($gwCmd, [0 => ['pipe', 'r'], 1 => ['file', $gwLog, 'w'], 2 => ['file', $gwLog, 'a']], $gwPipes, $repoRoot, $gwEnv);
+    $gwProc = proc_open(
+        $gwCmd,
+        [
+            0 => ['file', $nullDev, 'r'],
+            1 => ['file', $gwLog, 'w'],
+            2 => ['file', $gwErrLog, 'w'],
+        ],
+        $gwPipes,
+        $repoRoot,
+        $gwEnv
+    );
     if (!is_resource($gwProc)) {
         throw new RuntimeException('Failed to start ia-gateway.php.');
-    }
-    if (isset($gwPipes[0])) {
-        fclose($gwPipes[0]);
     }
     $procs[] = $gwProc;
 
@@ -279,11 +300,19 @@ try {
     exit(0);
 } catch (\Throwable $e) {
     fwrite(STDERR, "LIVE_E2E_FAIL: {$e->getMessage()}\n");
-    if (is_file($ddLog)) {
-        fwrite(STDERR, "--- DreamDaemon log ---\n" . trim((string) file_get_contents($ddLog)) . "\n");
-    }
-    if (is_file($gwLog)) {
-        fwrite(STDERR, "--- Gateway log ---\n" . trim((string) file_get_contents($gwLog)) . "\n");
+    foreach ([
+        'DreamDaemon -log' => $ddLog,
+        'DreamDaemon stdout' => $ddOutLog,
+        'DreamDaemon stderr' => $ddErrLog,
+        'Gateway stdout' => $gwLog,
+        'Gateway stderr' => $gwErrLog,
+    ] as $label => $path) {
+        if (is_file($path)) {
+            $txt = trim((string) file_get_contents($path));
+            if ($txt !== '') {
+                fwrite(STDERR, "--- {$label} ---\n{$txt}\n");
+            }
+        }
     }
     $cleanup();
     exit(1);
@@ -327,7 +356,7 @@ function pickFreePort(): int
     return (int) substr($name, strrpos($name, ':') + 1);
 }
 
-function waitForTcp(string $host, int $port, float $timeoutSec, string $label): void
+function waitForTcp(string $host, int $port, float $timeoutSec, string $label, mixed $proc = null): void
 {
     $deadline = microtime(true) + $timeoutSec;
     while (microtime(true) < $deadline) {
@@ -336,6 +365,13 @@ function waitForTcp(string $host, int $port, float $timeoutSec, string $label): 
             fclose($conn);
 
             return;
+        }
+        if (is_resource($proc)) {
+            $status = proc_get_status($proc);
+            if (is_array($status) && !$status['running']) {
+                $rc = (int) ($status['exitcode'] ?? -1);
+                throw new RuntimeException("{$label} exited prematurely with exit code {$rc} before opening {$host}:{$port}");
+            }
         }
         usleep(150_000);
     }
