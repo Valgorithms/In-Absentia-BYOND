@@ -19,7 +19,7 @@ jobs:
 
       - name: Validate all 10 shared gamedata JSON catalogs & operational configs
         run: |
-          python3 -c '
+          python3 - <<'PY'
           import glob, json, pathlib
           files = sorted(glob.glob("data/gamedata/*.json"))
           assert len(files) == 10, f"Expected 10 gamedata files, found {len(files)}: {files}"
@@ -40,7 +40,8 @@ jobs:
                   assert rm in res, f"{rid}: unknown research_material {rm}"
               for infra in r["infrastructure"]:
                   if infra.get("type") == "building":
-                      assert infra["building_type"] in blds, f"{rid}: unknown building {infra[\"building_type\"]}"
+                      btype = infra["building_type"]
+                      assert btype in blds, f"{rid}: unknown building {btype}"
           for ruid, ru in data["runes"]["runes"].items():
               assert ru["required_knowledge"] in recs, f"rune {ruid}: unknown knowledge"
               for m in ru["required_materials"]:
@@ -53,7 +54,7 @@ jobs:
           bsm = json.load(open("config/byond-server-manager.example.json", encoding="utf-8"))
           assert bsm.get("schema_version") == 1 and bsm["game"]["dme"] == "in_absentia.dme"
           print("ALL 10 GAMEDATA CATALOGS + PACKS + LAUNCHER CONFIG: PASS")
-          '
+          PY
 
       - name: Install pinned BYOND (from core/tools/byond/version.json)
         timeout-minutes: 12
