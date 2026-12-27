@@ -1,0 +1,489 @@
+{
+  "schema_version": 1,
+  "quality_tiers": [
+    "CRUDE",
+    "COMMON",
+    "FINE",
+    "SUPERIOR",
+    "EXCEPTIONAL",
+    "MASTERWORK"
+  ],
+  "parents": {
+    "iron_sword": {
+      "id": "iron_sword",
+      "name": "Iron Sword",
+      "discipline": "smithing",
+      "variants": [
+        "iron_sword:cast",
+        "iron_sword:folded",
+        "iron_sword:tempered"
+      ],
+      "description": "Abstract parent knowledge for iron blades. Players learn and craft specific variants."
+    },
+    "iron_ingot": {
+      "id": "iron_ingot",
+      "name": "Iron Ingot",
+      "discipline": "smithing",
+      "variants": [
+        "iron_ingot:smelt"
+      ],
+      "description": "Smelting raw iron ore into workable bars."
+    },
+    "stone_wall_repair": {
+      "id": "stone_wall_repair",
+      "name": "Stone Wall Repair",
+      "discipline": "masonry",
+      "variants": [
+        "stone_wall_repair:basic"
+      ],
+      "description": "Restoring structural integrity to damaged settlement walls to keep Miasma and demonspawn out."
+    },
+    "chalice_refill": {
+      "id": "chalice_refill",
+      "name": "Town Hall Chalice Channeling",
+      "discipline": "arcanism",
+      "variants": [
+        "chalice_refill:channel"
+      ],
+      "description": "Cooperative arcane channeling to replenish the Town Hall Chalice ward aura."
+    },
+    "guild_ward_pylon": {
+      "id": "guild_ward_pylon",
+      "name": "Guild Ward Pylon",
+      "discipline": "arcanism",
+      "variants": [
+        "guild_ward_pylon:basic"
+      ],
+      "description": "Constructing and attuning a frontier ward pylon to push back Miasma and reclaim habitable ground."
+    }
+  },
+  "recipes": {
+    "iron_sword:cast": {
+      "id": "iron_sword:cast",
+      "parent_knowledge": "iron_sword",
+      "name": "Cast Iron Blade",
+      "technique": "cast_and_grind",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 8,
+        "dex": 6,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 80,
+      "base_drain": 1.0,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 15,
+      "quality_ceiling": "FINE",
+      "materials": {
+        "iron_ingot": 3,
+        "coal": 2,
+        "leather_strip": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "coal": 1
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "grinding_wheel",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 3,
+        "technique_research:casting": 2,
+        "technique_research:hilting": 1
+      },
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "iron_sword",
+        "variant": "cast",
+        "quantity": 1
+      }
+    },
+    "iron_sword:folded": {
+      "id": "iron_sword:folded",
+      "parent_knowledge": "iron_sword",
+      "name": "Folded Iron Blade",
+      "technique": "fold_and_quench",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 11,
+        "dex": 9,
+        "con": 8,
+        "int": 7,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 160,
+      "base_drain": 1.4,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 40,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "iron_ingot": 5,
+        "flux": 1,
+        "leather_strip": 1,
+        "wood_handle": 1
+      },
+      "startup_cost": {
+        "coal": 2
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "coal": 1
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "advanced_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "quench_tank",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 5,
+        "technique_research:fold_forging": 4,
+        "technique_research:edge_geometry": 3,
+        "technique_research:hilting": 1,
+        "technique_research:quenching": 2
+      },
+      "skillpoint_cost": 4,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "iron_sword",
+        "variant": "folded",
+        "quantity": 1
+      }
+    },
+    "iron_sword:tempered": {
+      "id": "iron_sword:tempered",
+      "parent_knowledge": "iron_sword",
+      "name": "Tempered Iron Blade",
+      "technique": "forge_and_temper",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 10,
+        "dex": 8,
+        "con": 7,
+        "int": 6,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 120,
+      "base_drain": 1.2,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 28,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "iron_ingot": 4,
+        "oil": 2,
+        "leather_strip": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "coal": 1
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "tempering_oven",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 4,
+        "technique_research:edge_geometry": 2,
+        "technique_research:hilting": 1,
+        "technique_research:tempering": 3
+      },
+      "skillpoint_cost": 3,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "iron_sword",
+        "variant": "tempered",
+        "quantity": 1
+      }
+    },
+    "iron_ingot:smelt": {
+      "id": "iron_ingot:smelt",
+      "parent_knowledge": "iron_ingot",
+      "name": "Smelt Iron Ingot",
+      "technique": "bloomery_smelting",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 6,
+        "dex": 5,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 40,
+      "base_drain": 0.9,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 10,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "iron_ore": 2,
+        "coal": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "smelter",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 1
+      },
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "iron_ingot",
+        "variant": "smelt",
+        "quantity": 2
+      }
+    },
+    "stone_wall_repair:basic": {
+      "id": "stone_wall_repair:basic",
+      "parent_knowledge": "stone_wall_repair",
+      "name": "Repair Stone Wall",
+      "technique": "dressed_masonry",
+      "discipline": "masonry",
+      "contract_type": "REPAIR",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 7,
+        "dex": 5,
+        "con": 7,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 60,
+      "base_drain": 1.1,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 12,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "stone_block": 3
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "wall_segment",
+          "condition": "damaged_or_functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "building_repair",
+        "building_type": "wall_segment",
+        "integrity_restored": 50
+      }
+    },
+    "chalice_refill:channel": {
+      "id": "chalice_refill:channel",
+      "parent_knowledge": "chalice_refill",
+      "name": "Channel Town Hall Chalice",
+      "technique": "civic_mana_channeling",
+      "discipline": "arcanism",
+      "contract_type": "CHANNEL_CHALICE",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 5,
+        "con": 6,
+        "int": 7,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 50,
+      "base_drain": 1.0,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 15,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "mana_crystal": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "town_hall_chalice",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "chalice_charge",
+        "charge_amount": 25
+      }
+    },
+    "guild_ward_pylon:basic": {
+      "id": "guild_ward_pylon:basic",
+      "parent_knowledge": "guild_ward_pylon",
+      "name": "Erect Guild Ward Pylon",
+      "technique": "ward_anchoring",
+      "discipline": "arcanism",
+      "contract_type": "RECLAIM_TERRITORY",
+      "commitment_category": "CIVIC_DUTY",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 8,
+        "dex": 6,
+        "con": 8,
+        "int": 9,
+        "wis": 8,
+        "cha": 6
+      },
+      "base_effort": 200,
+      "base_drain": 1.3,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 35,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "stone_block": 4,
+        "copper": 4,
+        "mana_crystal": 2,
+        "oak": 2
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "mana": 5
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        },
+        {
+          "type": "mana_pool",
+          "min_level": 30
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:mithril_crystallography": 2,
+        "technique_research:casting": 2
+      },
+      "skillpoint_cost": 5,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "territory_reclaim",
+        "structure_id": "guild_ward_pylon",
+        "ward_radius": 8
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "fields": [
+    "/datum/los_blocker_cell.surface_owner"
+  ]
+}

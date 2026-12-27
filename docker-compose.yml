@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-in_absentia}
+      POSTGRES_USER: ${POSTGRES_USER:-in_absentia}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_production}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ia_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-in_absentia} -d ${POSTGRES_DB:-in_absentia}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ia-gateway:
+    image: php:8.4-cli-alpine
+    restart: unless-stopped
+    working_dir: /app/sidecar
+    command: ["php", "bin/ia-gateway.php"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      IA_LISTEN_ADDR: 0.0.0.0:8080
+      IA_DB_DSN: pgsql:host=postgres;port=5432;dbname=${POSTGRES_DB:-in_absentia}
+      IA_DB_USER: ${POSTGRES_USER:-in_absentia}
+      IA_DB_PASS: ${POSTGRES_PASSWORD:-change_me_in_production}
+      IA_GAMEDATA_DIR: /app/data/gamedata
+      IA_JWT_SECRET: ${IA_JWT_SECRET:-replace-with-32-char-minimum-jwt-secret-key}
+      IA_GATEWAY_SECRET: ${IA_GATEWAY_SECRET:-replace-with-32-char-minimum-gateway-secret}
+      IA_WEBHOOK_SECRET: ${IA_WEBHOOK_SECRET:-replace-with-32-char-minimum-webhook-secret}
+      IA_BYOND_HOST: ${IA_BYOND_HOST:-host.docker.internal}
+      IA_BYOND_PORT: ${IA_BYOND_PORT:-7777}
+      IA_BYOND_AGENT: ${IA_BYOND_AGENT:-ia_gateway}
+      IA_BYOND_TOKEN: ${IA_BYOND_TOKEN:-replace-with-32-char-minimum-byond-agent-token}
+    ports:
+      - "127.0.0.1:${IA_GATEWAY_PORT:-8080}:8080"
+    volumes:
+      - ./sidecar:/app/sidecar
+      - ./data/gamedata:/app/data/gamedata:ro
+    healthcheck:
+      test: ["CMD-SHELL", "php -r \"exit(@file_get_contents('http://127.0.0.1:8080/api/v1/health') ? 0 : 1);\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  ia_postgres_data:

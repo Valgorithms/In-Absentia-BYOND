@@ -1,0 +1,178 @@
+// Three-path Research Engine:
+// 1. Deconstruction Research (Analysis Bench -> quality & expertise scaled drops)
+// 2. Experimental Trials (parameter space evaluation against hidden_solution + Research Journal)
+// 3. Passive Research Material Drops on crafting completion
+// Plus Knowledge Completion (handled cleanly via contract_datum.dm -> tech_levels() char+account).
+
+/proc/ia_spawn_research_drop(res_id, qty, mob/living/ia_citizen/owner, obj/structure/ia_stockpile/S)
+	qty = max(1, round(qty))
+	if (istype(owner) && !QDELETED(owner))
+		for (var/obj/item/ia_research_material/R in owner.contents)
+			if (!R.is_reserved() && R.item_id == res_id && R.quantity + qty <= R.max_stack)
+				R.quantity += qty
+				return R
+		var/obj/item/ia_research_material/created = new(owner, res_id, qty)
+		created.ia_storey = owner.ia_storey
+		return created
+	if (istype(S) && !QDELETED(S))
+		return S.deposit_research_material(res_id, qty)
+	return null
+
+/// Resolves a DECONSTRUCTION_RESEARCH contract, spawning tradeable physical research material items.
+/proc/ia_resolve_deconstruction(datum/ia_contract/C, mob/living/ia_citizen/owner, obj/structure/ia_stockpile/S, guaranteed = FALSE)
+	var/list/drops_out = list()
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	var/list/tbl = GD.deconstruction_table(C.target_knowledge)
+	if (!islist(tbl) || !islist(tbl["drops"]))
+		return drops_out
+	var/q_mult = GD.quality_multiplier(C.output_quality || IA_QUALITY_FINE)
+	var/exp_val = istype(owner) ? owner.get_expertise(C.discipline) : 0
+	var/exp_mult = 1.0 + clamp(exp_val * 0.02, 0, 1.5)
+	for (var/cycle in 1 to max(1, C.quantity))
+		for (var/list/entry in tbl["drops"])
+			var/base_c = isnum(entry["base_chance"]) ? entry["base_chance"] : 0.25
+			var/eff_chance = clamp(base_c * q_mult * exp_mult, 0, 1)
+			if (guaranteed || prob(eff_chance * 100))
+				var/res_id = entry["research_material_id"]
+				var/qty = isnum(entry["min_qty"]) ? entry["min_qty"] : 1
+				ia_spawn_research_drop(res_id, qty, owner, S)
+				drops_out += list(list("research_material_id" = res_id, "quantity" = qty))
+	return drops_out
+
+/// Rolls passive research material drops upon crafting contract completion (Game Design §5.5).
+/proc/ia_roll_passive_research_drops(datum/ia_contract/C, mob/living/ia_citizen/owner, obj/structure/ia_stockpile/S, force_drop = FALSE)
+	var/list/drops_out = list()
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	var/list/entries = GD.passive_drops_for(C.discipline)
+	if (!islist(entries) || !length(entries))
+		return drops_out
+	var/exp_val = istype(owner) ? owner.get_expertise(C.discipline) : 0
+	var/exp_factor = max(0.5, exp_val * 0.05)
+	for (var/list/entry in entries)
+		var/base_c = isnum(entry["base_passive_chance"]) ? entry["base_passive_chance"] : 0.01
+		var/rel = isnum(entry["relevance"]) ? entry["relevance"] : 0.5
+		var/chance = clamp(base_c * exp_factor * rel, 0, 0.5)
+		if (force_drop || prob(chance * 100))
+			var/res_id = entry["research_material_id"]
+			ia_spawn_research_drop(res_id, 1, owner, S)
+			drops_out += list(list("research_material_id" = res_id, "quantity" = 1))
+			if (force_drop)
+				break
+	return drops_out
+
+/// Evaluates an Experimental Research Trial against research_materials.json hidden parameter space.
+/// Returns structured match tier, observation, spawned physical drops, and records in research_journal.
+/proc/ia_execute_experimental_trial(datum/ia_contract/C, mob/living/ia_citizen/researcher, list/submitted_params, guaranteed_drops = FALSE)
+	if (!istype(C) || QDELETED(C))
+		return list("ok" = FALSE, "code" = "CONTRACT_NOT_FOUND", "detail" = "Research contract not found.")
+	if (!istype(researcher) || QDELETED(researcher) || !researcher.alive)
+		return list("ok" = FALSE, "code" = "CHARACTER_NOT_FOUND", "detail" = "Researcher not found.")
+	if (!islist(submitted_params))
+		return list("ok" = FALSE, "code" = "BAD_PARAMETERS", "detail" = "parameters object is required.")
+
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	var/list/space = GD.trial_space(C.target_knowledge)
+	if (!islist(space))
+		return list("ok" = FALSE, "code" = "TRIAL_SPACE_NOT_FOUND", "detail" = "No experimental trial space for [C.target_knowledge].")
+
+	// 1. Check hidden prerequisites (minimum expertise & foundational Knowledge).
+	var/min_exp = isnum(space["min_expertise"]) ? space["min_expertise"] : 0
+	var/disc = space["discipline"] || C.discipline
+	if (researcher.get_expertise(disc) < min_exp)
+		var/clue = "Preliminary apparatus calibration failed: insufficient [disc] expertise (need at least [min_exp])."
+		var/list/j_entry = list(
+			"knowledge_id" = C.target_knowledge,
+			"contract_id" = C.id,
+			"match_tier" = "prerequisite_unmet",
+			"parameters" = submitted_params.Copy(),
+			"observation" = clue,
+			"drops" = list(),
+		)
+		LAZYADD(researcher.research_journal, list(j_entry))
+		return list("ok" = TRUE, "match_tier" = "prerequisite_unmet", "observation" = clue, "drops" = list(), "journal_entry" = j_entry)
+
+	var/list/prereqs = space["prerequisite_knowledge"]
+	if (islist(prereqs))
+		for (var/pk in prereqs)
+			if (!researcher.knows(pk))
+				var/clue2 = "Trial stalled: missing foundational understanding of [pk]."
+				var/list/j_entry2 = list(
+					"knowledge_id" = C.target_knowledge,
+					"contract_id" = C.id,
+					"match_tier" = "prerequisite_unmet",
+					"parameters" = submitted_params.Copy(),
+					"observation" = clue2,
+					"drops" = list(),
+				)
+				LAZYADD(researcher.research_journal, list(j_entry2))
+				return list("ok" = TRUE, "match_tier" = "prerequisite_unmet", "observation" = clue2, "drops" = list(), "journal_entry" = j_entry2)
+
+	// 2. Consume trial reagents from stockpile or researcher inventory.
+	var/list/trial_mats = space["trial_materials"]
+	var/datum/ia_zone/Z = C.get_zone()
+	var/obj/structure/ia_stockpile/S = C.get_stockpile() || (Z ? Z.get_main_stockpile() : null)
+	if (islist(trial_mats) && length(trial_mats))
+		if (!S || !S.consume_unreserved(trial_mats, researcher))
+			return list("ok" = FALSE, "code" = "INSUFFICIENT_MATERIALS", "detail" = "Missing trial reagents.")
+
+	// 3. Compare submitted parameters against hidden_solution.
+	var/list/solution = space["hidden_solution"]
+	var/matches = 0
+	var/total = 0
+	var/list/mismatched_keys = list()
+	if (islist(solution))
+		for (var/param_key in solution)
+			total++
+			if ("[submitted_params[param_key]]" == "[solution[param_key]]")
+				matches++
+			else
+				mismatched_keys += param_key
+
+	var/list/outcomes = space["outcomes"]
+	var/tier = "miss"
+	if (islist(outcomes))
+		var/list/close_def = outcomes["close_match"]
+		var/list/partial_def = outcomes["partial_match"]
+		if (islist(close_def) && matches >= (close_def["min_matches"] || total))
+			tier = "close_match"
+		else if (islist(partial_def) && matches >= (partial_def["min_matches"] || 2))
+			tier = "partial_match"
+
+	var/list/outcome_def = islist(outcomes) ? outcomes[tier] : null
+	var/observation = islist(outcome_def) && outcome_def["observation"] ? outcome_def["observation"] : "Inconclusive readings."
+	var/list/drops_out = list()
+	var/list/rewards = islist(outcome_def) ? outcome_def["rewards"] : null
+	if (islist(rewards))
+		for (var/list/rw in rewards)
+			var/chance = isnum(rw["chance"]) ? rw["chance"] : 0.5
+			if (guaranteed_drops || prob(chance * 100))
+				var/res_id = rw["research_material_id"]
+				var/qty = isnum(rw["quantity"]) ? rw["quantity"] : 1
+				ia_spawn_research_drop(res_id, qty, researcher, S)
+				drops_out += list(list("research_material_id" = res_id, "quantity" = qty))
+
+	researcher.add_expertise(disc, tier == "close_match" ? 1.5 : (tier == "partial_match" ? 0.75 : 0.25))
+
+	var/list/journal_entry = list(
+		"knowledge_id" = C.target_knowledge,
+		"contract_id" = C.id,
+		"character_id" = researcher.ia_char_id,
+		"match_tier" = tier,
+		"matches" = matches,
+		"total_params" = total,
+		"parameters" = submitted_params.Copy(),
+		"observation" = observation,
+		"drops" = drops_out,
+	)
+	LAZYADD(researcher.research_journal, list(journal_entry))
+	ia_event_bridge().emit_event("research.trial", "trial:[C.id]:[researcher.ia_char_id]:[length(researcher.research_journal)]", journal_entry)
+
+	return list(
+		"ok" = TRUE,
+		"match_tier" = tier,
+		"matches" = matches,
+		"total_params" = total,
+		"observation" = observation,
+		"drops" = drops_out,
+		"journal_index" = length(researcher.research_journal),
+	)

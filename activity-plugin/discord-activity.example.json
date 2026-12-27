@@ -1,0 +1,47 @@
+{
+  "port": 47302,
+  "application_id": "123456789012345678",
+  "public_key": "0000000000000000000000000000000000000000000000000000000000000000",
+  "public_url": "https://ia-activity.example.com",
+  "devtools": "D:/GitHub/byond-devtools",
+  "app_name": "In Absentia",
+  "default_game_id": "in-absentia",
+  "default_game_name": "In Absentia",
+  "profile_origin": null,
+  "session_cookie": "ia_session",
+  "state_cookie": "ia_oauth_state",
+  "device_cookie": "ia_device",
+  "servers": [
+    "234567890123456789"
+  ],
+  "players": [],
+  "everyone": false,
+  "hotel": "ironhaven",
+  "hotel_name": "In Absentia Ledger",
+  "hotel_description": "Manage active contracts, crafting, research trials, Town Hall Chalice, and Legacy.",
+  "hotel_category": "RPG",
+  "hotel_module": "./activity-plugin/ia_panel.mjs",
+  "hotel_dir": "./activity-plugin/hotel",
+  "public_dirs": [
+    "./activity-plugin/public"
+  ],
+  "ia_gateway_url": "http://127.0.0.1:8080",
+  "ia_gateway_secret_file": "./ia-gateway-secret.txt",
+  "games": {
+    "in-absentia": {
+      "name": "In Absentia — Ironhaven",
+      "description": "Persistent, cooperative civilization-building RPG in 2.5D.",
+      "category": "Persistent RPG",
+      "group_root": "D:/Worlds/in-absentia",
+      "token_file": "D:/Worlds/in-absentia/discordplay-token.txt",
+      "tgui_dir": "UI/tgui",
+      "tgui_regex": "^(civ13-tgui(?:-bootstrap)?)(?:\\.[0-9a-f]{1,32})?\\.(js|css)$",
+      "slots": [1, 2, 3, 4],
+      "planners": false,
+      "single_world": {
+        "id": "ironhaven",
+        "port": 2506
+      }
+    }
+  }
+}

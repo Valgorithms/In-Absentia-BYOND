@@ -1,0 +1,583 @@
+openapi: 3.1.0
+info:
+  title: In Absentia API Gateway & ACID Ledger
+  version: 1.0.0
+  description: >
+    Canonical REST + WebSocket API for In Absentia (BYOND civ13-core + Discord + ReactPHP Gateway).
+    All JSON responses include `server_time` (ISO-8601 UTC). Protected endpoints require
+    `Authorization: Bearer <jwt>` or `X-API-Key: <key>`.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local ReactPHP Gateway
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    gatewaySecret:
+      type: apiKey
+      in: header
+      name: X-Gateway-Secret
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, detail, server_time]
+      properties:
+        error: { type: string }
+        detail: { type: string }
+        server_time: { type: string, format: date-time }
+    Account:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: [string, "null"] }
+        discord_id: { type: [string, "null"] }
+        discord_key: { type: [string, "null"] }
+        byond_ckey: { type: [string, "null"] }
+        prestige: { type: integer }
+        unlocked_species: { type: array, items: { type: string } }
+    Skillpoints:
+      type: object
+      properties:
+        banked: { type: integer }
+        invested: { type: integer }
+        lifetime_earned: { type: integer }
+        minimum_per_character: { type: integer }
+        living_characters: { type: integer }
+        can_create_free: { type: boolean }
+    Character:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        name: { type: string }
+        species: { type: string }
+        status: { type: string, enum: [alive, dead, retired] }
+        base_stats:
+          type: object
+          properties:
+            str: { type: integer }
+            dex: { type: integer }
+            con: { type: integer }
+            int: { type: integer }
+            wis: { type: integer }
+            cha: { type: integer }
+        wallet_wu: { type: number }
+        zone_id: { type: [string, "null"] }
+        skillpoints_invested: { type: integer }
+    Contract:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        owner_id: { type: string, format: uuid }
+        type: { type: string }
+        knowledge_variant: { type: [string, "null"] }
+        status: { type: string, enum: [PENDING, ACTIVE, PAUSED, COMPLETED, FAILED, CANCELLED] }
+        commitment_category: { type: string }
+        effort:
+          type: object
+          properties:
+            required: { type: number }
+            invested: { type: number }
+            drain_rate: { type: number }
+            eta_seconds: { type: [integer, "null"] }
+        contribution_mode: { type: string, enum: [OWNER_ONLY, OPEN, APPROVAL_REQUIRED, INVITE_ONLY] }
+        contributors: { type: array, items: { type: object } }
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+paths:
+  /api/v1/health:
+    get:
+      summary: Service health and loaded gamedata counters
+      security: []
+      responses:
+        "200": { description: Healthy }
+  /api/v1/auth/register:
+    post:
+      summary: Register an email/password account (with optional BYOND ckey / Discord ID)
+      security: []
+      responses:
+        "201": { description: Account registered and JWT issued }
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate with email and password
+      security: []
+      responses:
+        "200": { description: JWT issued }
+  /api/v1/auth/refresh:
+    post:
+      summary: Refresh a valid Bearer JWT
+      responses:
+        "200": { description: New JWT issued }
+  /api/v1/auth/discord-exchange:
+    post:
+      summary: Trusted Discord Bot / Activity proxy identity exchange for d:<snowflake> accounts
+      security:
+        - gatewaySecret: []
+      responses:
+        "200": { description: Account resolved/provisioned and JWT issued }
+  /api/v1/auth/link-byond:
+    post:
+      summary: Link a BYOND ckey to the authenticated account
+      responses:
+        "200": { description: BYOND ckey linked }
+  /api/v1/auth/api-keys:
+    get:
+      summary: List personal API keys for the authenticated account
+      responses:
+        "200": { description: API keys list }
+    post:
+      summary: Create a scoped personal API key for player bots
+      responses:
+        "201": { description: API key created (raw key returned once) }
+  /api/v1/auth/api-keys/{id}:
+    delete:
+      summary: Revoke a personal API key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: API key revoked }
+  /api/v1/account:
+    get:
+      summary: Get authenticated account profile and skillpoints summary
+      responses:
+        "200": { description: Account summary }
+  /api/v1/account/skillpoints:
+    get:
+      summary: Get account Skillpoints bank (banked, invested, lifetime_earned, can_create_free)
+      responses:
+        "200": { description: Skillpoints state }
+  /api/v1/account/knowledge-library:
+    get:
+      summary: Get Account Knowledge Library entries available for character pre-loading
+      responses:
+        "200": { description: Knowledge library entries }
+  /api/v1/account/characters:
+    get:
+      summary: List characters owned by the authenticated account
+      responses:
+        "200": { description: Character list }
+  /api/v1/characters:
+    get:
+      summary: List characters owned by the authenticated account
+      responses:
+        "200": { description: Character list }
+    post:
+      summary: Create a new character (free first character; minimum 5 SP for additional living characters)
+      responses:
+        "201": { description: Character created }
+  /api/v1/characters/{id}:
+    get:
+      summary: Get character overview
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character }
+    delete:
+      summary: Voluntarily retire a living character (refunds SP + converts prestige + archives Knowledge)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Retirement summary }
+  /api/v1/characters/{id}/stats:
+    get:
+      summary: Get base & species-modified effective stats, carry capacity, and stamina
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character stats }
+  /api/v1/characters/{id}/expertise:
+    get:
+      summary: Get continuous expertise levels by discipline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character expertise }
+  /api/v1/characters/{id}/knowledge:
+    get:
+      summary: Get binary variant-level Knowledge known by the character
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character knowledge }
+  /api/v1/characters/{id}/inventory:
+    get:
+      summary: List character inventory items (supports ?type=research_material)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Inventory items }
+  /api/v1/characters/{id}/contracts:
+    get:
+      summary: List contracts owned by the character
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character contracts }
+  /api/v1/characters/{id}/wallet:
+    get:
+      summary: Get character WU balance and recent ledger transactions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Character wallet }
+  /api/v1/characters/{id}/research-journal:
+    get:
+      summary: List all experimental research trial observations for a character
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Research journal entries }
+  /api/v1/characters/{id}/research-journal/{knowledge_id}:
+    get:
+      summary: Filter character research journal by target knowledge variant
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: knowledge_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Filtered research journal entries }
+  /api/v1/characters/{id}/research-discoveries:
+    get:
+      summary: List research material source discoveries recorded for a character
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Research discoveries }
+  /api/v1/contracts:
+    get:
+      summary: List contracts (filterable by zone_id, status, contribution_mode, character_id)
+      responses:
+        "200": { description: Contracts list }
+    post:
+      summary: Declare a new contract (dispatches ia_contract_create to BYOND)
+      responses:
+        "201": { description: Contract created }
+  /api/v1/contracts/{id}:
+    get:
+      summary: Inspect contract effort bucket, contributors, inputs, and warnings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Contract details }
+    patch:
+      summary: Pause or resume an owned contract (ia_contract_pause / ia_contract_resume)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated contract }
+    delete:
+      summary: Cancel an owned contract (ia_contract_cancel)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Cancelled contract }
+  /api/v1/contracts/{id}/contributions:
+    get:
+      summary: List contributor records on a contract
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Contributors list }
+  /api/v1/contracts/{id}/contribute:
+    post:
+      summary: Join a contract as a contributor (ia_contract_contribute)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated contract }
+    delete:
+      summary: Withdraw from a contract (ia_contract_withdraw)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated contract }
+  /api/v1/contracts/{id}/withdraw:
+    delete:
+      summary: Alias for DELETE /api/v1/contracts/{id}/contribute
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated contract }
+  /api/v1/contracts/{id}/approve/{char_id}:
+    post:
+      summary: Approve a contributor on an APPROVAL_REQUIRED contract (ia_contract_approve)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: char_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Approved }
+  /api/v1/contracts/{id}/invite/{char_id}:
+    post:
+      summary: Invite a contributor to an INVITE_ONLY contract (ia_contract_invite)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: char_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Invited }
+  /api/v1/contracts/{id}/trial:
+    post:
+      summary: Submit an experimental research trial parameter set (ia_research_trial)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Trial observations and drops }
+  /api/v1/contracts/{id}/trials:
+    get:
+      summary: List trials executed against a research contract
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Trials list }
+  /api/v1/knowledge:
+    get:
+      summary: Browse all parent Knowledge domains and recipe variants
+      responses:
+        "200": { description: Knowledge catalog }
+  /api/v1/knowledge/{id}:
+    get:
+      summary: Inspect a parent Knowledge or specific recipe variant
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Knowledge detail }
+  /api/v1/knowledge/{id}/research-paths:
+    get:
+      summary: Inspect deconstruction, experimental, and passive research paths
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Research paths }
+  /api/v1/world/time:
+    get:
+      summary: Current server epoch and time scale
+      responses:
+        "200": { description: World time }
+  /api/v1/world/zones:
+    get:
+      summary: List all persistent zones with Chalice and Miasma status
+      responses:
+        "200": { description: Zones list }
+  /api/v1/world/zones/{id}:
+    get:
+      summary: Inspect a zone by UUID or slug
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone details }
+  /api/v1/world/zones/{id}/buildings:
+    get:
+      summary: List buildings and workstations in a zone
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Buildings list }
+  /api/v1/world/zones/{id}/stockpile:
+    get:
+      summary: List shared stockpile items in a zone
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Stockpile items }
+  /api/v1/world/zones/{id}/mana:
+    get:
+      summary: Zone ambient mana pool and Chalice summary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone mana state }
+  /api/v1/world/zones/{id}/chalice:
+    get:
+      summary: Town Hall Chalice charge, ward radius, Miasma pressure, and resurrection stability
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone Chalice state }
+  /api/v1/world/zones/{id}/treasury:
+    get:
+      summary: Transparent civic treasury balance, tax rate, and recent transactions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Civic treasury }
+  /api/v1/world/events:
+    get:
+      summary: Recent world events (raids, policies, milestones)
+      responses:
+        "200": { description: World events }
+  /api/v1/world/raids/next:
+    get:
+      summary: Next scheduled Demonspawn Raid window and threat scaling factors
+      responses:
+        "200": { description: Next scheduled raid }
+  /api/v1/market/listings:
+    get:
+      summary: List WU market listings
+      responses:
+        "200": { description: Market listings }
+    post:
+      summary: Escrow an inventory item into an active WU market listing
+      responses:
+        "201": { description: Listing created }
+  /api/v1/market/buy:
+    post:
+      summary: Atomically purchase an active market listing in WU
+      responses:
+        "200": { description: Purchase settled }
+  /api/v1/market/history:
+    get:
+      summary: Recent completed WU market sales
+      responses:
+        "200": { description: Market history }
+  /api/v1/transfers:
+    post:
+      summary: Direct WU transfer between living characters (ACID double-entry)
+      responses:
+        "201": { description: Transfer recorded }
+  /api/v1/economy/stats:
+    get:
+      summary: Aggregate WU supply, treasury totals, and transaction velocity
+      responses:
+        "200": { description: Economy statistics }
+  /api/v1/governance/offices:
+    get:
+      summary: List civic governance offices
+      responses:
+        "200": { description: Governance offices }
+  /api/v1/governance/elections:
+    get:
+      summary: List civic elections and current tallies
+      responses:
+        "200": { description: Elections list }
+  /api/v1/governance/elections/{id}/vote:
+    post:
+      summary: Cast one ballot per living character in an open election
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Ballot recorded }
+  /api/v1/governance/policies:
+    get:
+      summary: List enacted governance policies
+      responses:
+        "200": { description: Policies list }
+    post:
+      summary: Propose and enact a civic policy (office holder only; tax rate bounded 0.0-0.25; syncs ia_governance_apply)
+      responses:
+        "201": { description: Policy enacted }
+  /api/v1/ws:
+    get:
+      summary: WebSocket real-time subscription endpoint (topics character:{id}, zone:{id}, world)
+      responses:
+        "101": { description: Switching Protocols to WebSocket }
+        "200": { description: WebSocket topic metadata when accessed over plain HTTP }

@@ -1,0 +1,38 @@
+# BYOND build & runtime artifacts
+*.dmb
+*.rsc
+*.int
+*.lk
+compile.log
+compile_*.log
+byond.zip
+*.sav
+*.dd.log
+data/saves/
+data/logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# PHP / ReactPHP sidecar
+sidecar/vendor/
+sidecar/.phpunit.result.cache
+sidecar/*.sqlite
+sidecar/*.sqlite3
+sidecar/.env
+
+# Node / Discord Activity plugin
+node_modules/
+activity-plugin/discord-activity.json
+
+# mdBook wiki build output
+wiki/book/
+
+# Local secrets & OS noise
+.env
+.env.local
+*.local.json
+.DS_Store
+Thumbs.db

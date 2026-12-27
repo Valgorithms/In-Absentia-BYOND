@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "world_id": "ironhaven",
+  "storeys": [
+    {
+      "storey": 0,
+      "name": "Ground Floor — Town Hall Atrium, Forges, Analysis Bench, Sanctum, Frontier"
+    },
+    {
+      "storey": 1,
+      "name": "Upper Floor — Town Hall Council Chamber"
+    }
+  ]
+}

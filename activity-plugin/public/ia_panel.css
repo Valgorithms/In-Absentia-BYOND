@@ -1,0 +1,389 @@
+/* In Absentia Collapsible Activity Drawer — CSP-safe companion styles for civ13-core */
+
+#ia-drawer-launch {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 13px;
+  background: hsl(193 28% 12% / .92);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow-soft);
+}
+#ia-drawer-launch:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+#ia-drawer-launch[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+#ia-drawer {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(320px, 31vw, 440px);
+  min-width: 0;
+  min-height: 0;
+  background:
+    radial-gradient(24rem 14rem at 100% 0%, rgb(237 201 129 / .07), transparent 70%),
+    var(--bg);
+  border-left: 1px solid var(--line-strong);
+  color: var(--text);
+  overflow: hidden;
+  z-index: 5;
+}
+#ia-drawer.is-collapsed {
+  display: none;
+}
+
+.ia-standalone #ia-standalone-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+}
+.ia-standalone #ia-drawer {
+  flex: 1;
+  max-width: 960px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.ia-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
+}
+.ia-head-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ia-head-title h2 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--accent);
+  line-height: 1.15;
+}
+.ia-head-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ia-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ia-head-actions button {
+  min-height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.ia-context {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-deep);
+  border-bottom: 1px solid var(--line);
+}
+.ia-context-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ia-context-row select {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  font-size: 13px;
+}
+.ia-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.ia-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--heading);
+  font-variant-numeric: tabular-nums;
+}
+.ia-pill.is-good { color: var(--sage); border-color: hsl(154 38% 62% / .45); }
+.ia-pill.is-warn { color: var(--amber); border-color: hsl(38 82% 65% / .45); }
+.ia-pill.is-bad { color: var(--danger); border-color: hsl(8 72% 68% / .45); }
+
+.ia-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
+}
+.ia-tabs button {
+  min-height: 30px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+}
+.ia-tabs button[aria-selected="true"] {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.ia-banner {
+  flex: none;
+  padding: 7px 10px;
+  font-size: 12px;
+  background: var(--bg-warm);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--heading);
+}
+.ia-banner.is-error {
+  background: hsl(8 45% 16%);
+  color: var(--danger);
+}
+.ia-banner.is-ok {
+  background: hsl(154 28% 14%);
+  color: var(--sage);
+}
+
+.ia-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ia-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ia-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ia-section-head h3 {
+  font-size: 13px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.ia-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  background: linear-gradient(180deg, var(--bg-elev) 0%, hsl(194 30% 10%) 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ia-card.is-warn { border-left: 3px solid var(--amber); }
+.ia-card.is-bad { border-left: 3px solid var(--danger); }
+.ia-card.is-good { border-left: 3px solid var(--sage); }
+
+.ia-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ia-card-title {
+  font-weight: 700;
+  color: var(--heading);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ia-card-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ia-progress-wrap {
+  display: grid;
+  gap: 4px;
+}
+.ia-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  overflow: hidden;
+}
+.ia-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-strong) 100%);
+  transition: width .35s linear;
+}
+.ia-progress-fill.is-sage { background: linear-gradient(90deg, hsl(154 36% 48%) 0%, var(--sage) 100%); }
+.ia-progress-fill.is-warn { background: linear-gradient(90deg, hsl(36 74% 48%) 0%, var(--amber) 100%); }
+.ia-progress-fill.is-bad { background: linear-gradient(90deg, hsl(8 64% 48%) 0%, var(--danger) 100%); }
+
+.ia-progress-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ia-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ia-btn-row button {
+  min-height: 29px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+button.ia-danger {
+  color: var(--heading);
+  background: hsl(8 55% 32%);
+  border-color: var(--danger);
+}
+button.ia-danger:hover {
+  background: hsl(8 62% 40%);
+  border-color: var(--danger);
+}
+
+.ia-mat-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ia-mat-tag {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ia-mat-tag.is-ok { color: var(--sage); border-color: hsl(154 38% 62% / .4); }
+.ia-mat-tag.is-missing { color: var(--danger); border-color: hsl(8 72% 68% / .45); }
+
+.ia-form-grid {
+  display: grid;
+  gap: 6px;
+}
+.ia-form-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.ia-form-row label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ia-form-row select,
+.ia-form-row input {
+  width: 100%;
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.ia-kv {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ia-kv dt { color: var(--text-muted); }
+.ia-kv dd { margin: 0; color: var(--heading); font-weight: 600; text-align: right; }
+
+.ia-journal-obs {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--text);
+  display: grid;
+  gap: 3px;
+}
+
+.ia-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: normal;
+}
+.ia-checkbox-row input[type="checkbox"] {
+  min-height: 16px;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--danger);
+}
+
+.ia-empty {
+  padding: 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.ia-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-deep);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-aspect-ratio: 1/1) {
+  #ia-drawer {
+    flex: 0 0 auto;
+    max-height: 46vh;
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+  }
+}

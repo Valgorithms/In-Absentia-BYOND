@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "buildings": {
+    "town_hall": {
+      "id": "town_hall",
+      "name": "Town Hall",
+      "category": "civic",
+      "tier": 1,
+      "max_integrity": 500,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 1.0,
+      "ward_radius": 18,
+      "stamina_regen_bonus": 0.1,
+      "workstations": [
+        {
+          "type": "town_hall_chalice",
+          "name": "Town Hall Chalice",
+          "contributor_slots": 8,
+          "min_contributors": 1
+        },
+        {
+          "type": "civic_ledger",
+          "name": "Civic Ledger & Election Desk",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "stone_block": 30,
+        "oak": 20,
+        "copper": 10,
+        "mana_crystal": 4
+      },
+      "repair_materials": {
+        "stone_block": 4,
+        "oak": 2
+      },
+      "base_effort": 400,
+      "tags": ["civic", "ward_anchor", "multi_storey"],
+      "description": "The fortified civic heart of a settlement housing the Town Hall Chalice, Council Chamber, and treasury vault."
+    },
+    "basic_forge": {
+      "id": "basic_forge",
+      "name": "Basic Forge",
+      "category": "industry",
+      "tier": 1,
+      "max_integrity": 200,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 0.85,
+      "ward_radius": 0,
+      "stamina_regen_bonus": 0.0,
+      "workstations": [
+        {
+          "type": "smelter",
+          "name": "Bloomery Smelter",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        },
+        {
+          "type": "anvil",
+          "name": "Iron Anvil",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        },
+        {
+          "type": "grinding_wheel",
+          "name": "Grinding Wheel",
+          "contributor_slots": 1,
+          "min_contributors": 1
+        },
+        {
+          "type": "tempering_oven",
+          "name": "Tempering Oven",
+          "contributor_slots": 1,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "stone_block": 12,
+        "oak": 6,
+        "iron_ingot": 4
+      },
+      "repair_materials": {
+        "stone_block": 3,
+        "iron_ingot": 1
+      },
+      "base_effort": 180,
+      "tags": ["industry", "smithing", "tier_1"],
+      "description": "A stone-hearth smithy outfitted for smelting ore, casting blades, and tempering iron tools."
+    },
+    "advanced_forge": {
+      "id": "advanced_forge",
+      "name": "Advanced Forge",
+      "category": "industry",
+      "tier": 2,
+      "max_integrity": 320,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 0.95,
+      "ward_radius": 0,
+      "stamina_regen_bonus": 0.0,
+      "workstations": [
+        {
+          "type": "smelter",
+          "name": "Bellows Furnace",
+          "contributor_slots": 3,
+          "min_contributors": 1
+        },
+        {
+          "type": "anvil",
+          "name": "Master Anvil",
+          "contributor_slots": 3,
+          "min_contributors": 1
+        },
+        {
+          "type": "quench_tank",
+          "name": "Oil & Brine Quench Tank",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        },
+        {
+          "type": "tempering_oven",
+          "name": "Precision Tempering Oven",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "stone_block": 24,
+        "oak": 10,
+        "iron_ingot": 12,
+        "copper": 4,
+        "flux": 4
+      },
+      "repair_materials": {
+        "stone_block": 4,
+        "iron_ingot": 2
+      },
+      "base_effort": 320,
+      "tags": ["industry", "smithing", "tier_2"],
+      "description": "A twin-bellows master smithy capable of white-hot fold forging, controlled oil quenching, and masterwork steel."
+    },
+    "analysis_bench": {
+      "id": "analysis_bench",
+      "name": "Analysis Bench",
+      "category": "research",
+      "tier": 1,
+      "max_integrity": 150,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 0.9,
+      "ward_radius": 0,
+      "stamina_regen_bonus": 0.0,
+      "workstations": [
+        {
+          "type": "analysis_bench",
+          "name": "Deconstruction & Trial Bench",
+          "contributor_slots": 3,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "oak": 8,
+        "iron_ingot": 3,
+        "copper": 2,
+        "oil": 2
+      },
+      "repair_materials": {
+        "oak": 2,
+        "copper": 1
+      },
+      "base_effort": 140,
+      "tags": ["research", "deconstruction", "experimental"],
+      "description": "Calibrated study workshop with calipers, crucibles, and drafting tables for deconstruction and experimental trials."
+    },
+    "guild_sanctum": {
+      "id": "guild_sanctum",
+      "name": "Guild Sanctum",
+      "category": "arcane",
+      "tier": 2,
+      "max_integrity": 350,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 1.0,
+      "ward_radius": 10,
+      "stamina_regen_bonus": 0.15,
+      "workstations": [
+        {
+          "type": "reincarnation_altar",
+          "name": "Guild Mage Reincarnation Altar",
+          "contributor_slots": 1,
+          "min_contributors": 1
+        },
+        {
+          "type": "artificing_table",
+          "name": "Rune Artificing Table",
+          "contributor_slots": 2,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "stone_block": 20,
+        "oak": 12,
+        "copper": 8,
+        "mana_crystal": 6
+      },
+      "repair_materials": {
+        "stone_block": 3,
+        "mana_crystal": 1
+      },
+      "base_effort": 360,
+      "tags": ["arcane", "legacy", "reincarnation", "artificing"],
+      "description": "Arcane hall maintained by the Guild Mages for soul reincarnation, legacy knowledge archival, and rune artificing."
+    },
+    "housing_cottage": {
+      "id": "housing_cottage",
+      "name": "Housing Cottage",
+      "category": "residential",
+      "tier": 1,
+      "max_integrity": 140,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 0.8,
+      "ward_radius": 0,
+      "stamina_regen_bonus": 0.35,
+      "workstations": [
+        {
+          "type": "rest_bunk",
+          "name": "Citizen Rest Bunk",
+          "contributor_slots": 4,
+          "min_contributors": 1
+        }
+      ],
+      "construction_materials": {
+        "oak": 10,
+        "ash": 6,
+        "stone_block": 6
+      },
+      "repair_materials": {
+        "oak": 2,
+        "stone_block": 1
+      },
+      "base_effort": 120,
+      "tags": ["residential", "stamina_regen", "rest"],
+      "description": "Sheltered living quarters where exhausted citizens rest in absentia to recover stamina rapidly."
+    },
+    "wall_segment": {
+      "id": "wall_segment",
+      "name": "Fortified Wall Segment",
+      "category": "defense",
+      "tier": 1,
+      "max_integrity": 250,
+      "sealed_against_miasma": true,
+      "miasma_shielding": 1.0,
+      "ward_radius": 0,
+      "stamina_regen_bonus": 0.0,
+      "workstations": [],
+      "construction_materials": {
+        "stone_block": 6,
+        "oak": 2
+      },
+      "repair_materials": {
+        "stone_block": 3
+      },
+      "base_effort": 80,
+      "tags": ["defense", "fortification", "miasma_barrier"],
+      "description": "Interlocking masonry rampart blocking frontier Miasma seepage and absorbing demonspawn raid assaults."
+    }
+  }
+}

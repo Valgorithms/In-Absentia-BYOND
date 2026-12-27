@@ -1,0 +1,152 @@
+name: In Absentia CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  byond_linux:
+    name: BYOND Compile, Smoke & Ratchets (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Validate shared gamedata JSON
+        run: |
+          python3 -c '
+          import glob, json, sys
+          files = sorted(glob.glob("data/gamedata/*.json"))
+          assert len(files) >= 5, f"Expected >=5 gamedata files, found {files}"
+          for path in files:
+              data = json.load(open(path, encoding="utf-8"))
+              assert data.get("schema_version") == 1, f"{path}: missing schema_version=1"
+              print(f"OK {path}")
+          '
+
+      - name: Install pinned BYOND (from core/tools/byond/version.json)
+        timeout-minutes: 12
+        run: |
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "Attempt $attempt of 3 failed: $*"
+              sleep 5
+            done
+            return 1
+          }
+          packages=(unzip make libc6-i386 libstdc++6:i386 libgcc-s1:i386 libcurl4t64:i386 lib32z1)
+          sudo dpkg --add-architecture i386
+          retry sudo timeout 90 apt-get update -qq
+          retry sudo timeout 90 apt-get install -y -qq --download-only "${packages[@]}"
+          sudo apt-get install -y -qq "${packages[@]}"
+          url=$(python3 -c 'import json;print(json.load(open("core/tools/byond/version.json"))["linux"]["communityMirrorUrl"])')
+          sum=$(python3 -c 'import json;print(json.load(open("core/tools/byond/version.json"))["linux"]["sha256"])')
+          retry curl -fsSL --connect-timeout 15 --max-time 60 "$url" -o byond.zip
+          echo "$sum  byond.zip" | sha256sum -c -
+          unzip -q byond.zip -d "$HOME"
+          (cd "$HOME/byond" && make here >/dev/null)
+          echo "BYOND_BIN=$HOME/byond/bin" >> "$GITHUB_ENV"
+
+      - name: Compile in_absentia.dme (0 errors, 0 warnings)
+        run: |
+          source "$BYOND_BIN/byondsetup"
+          DreamMaker -max_errors 0 in_absentia.dme | tee compile.log
+          grep -qE '0 errors, 0 warnings' compile.log
+
+      - name: Run In Absentia smoke probe
+        run: |
+          source "$BYOND_BIN/byondsetup"
+          python3 tools/run_smoke.py --byond-bin "$BYOND_BIN"
+
+      - name: Run civ13-core static ratchets (refs & storeys)
+        run: |
+          python3 core/tools/refs/check_refs.py check --dme in_absentia.dme --baseline refs-baseline.json
+          python3 core/tools/storeys/check_storey_lookups.py check --dme in_absentia.dme --baseline storey-baseline.json
+
+  byond_windows:
+    name: BYOND Compile & Smoke (Windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Install pinned BYOND (from core/tools/byond/version.json)
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $pin = Get-Content core/tools/byond/version.json | ConvertFrom-Json
+          $major = $pin.version.Split('.')[0]
+          $url = "https://byond-builds.dm-lang.org/$major/$($pin.version)_byond.zip"
+          Invoke-WebRequest $url -OutFile byond.zip -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 5
+          Expand-Archive byond.zip -DestinationPath $env:RUNNER_TEMP
+          "BYOND_BIN=$env:RUNNER_TEMP\byond\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile in_absentia.dme (0 errors, 0 warnings)
+        shell: pwsh
+        run: |
+          & "$env:BYOND_BIN\dm.exe" -max_errors 0 in_absentia.dme | Tee-Object compile.log
+          if ($LASTEXITCODE -ne 0 -or -not (Select-String -Path compile.log -Pattern '0 errors, 0 warnings' -Quiet)) { exit 1 }
+
+      - name: Run In Absentia smoke probe
+        shell: pwsh
+        run: py -3 tools/run_smoke.py --byond-bin "$env:BYOND_BIN"
+
+      - name: Run civ13-core static ratchets (refs & storeys)
+        shell: pwsh
+        run: |
+          py -3 core/tools/refs/check_refs.py check --dme in_absentia.dme --baseline refs-baseline.json
+          py -3 core/tools/storeys/check_storey_lookups.py check --dme in_absentia.dme --baseline storey-baseline.json
+
+  sidecar_php:
+    name: ReactPHP Gateway & Ledger Sidecar (PHPUnit)
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, sqlite3, pdo_pgsql
+
+      - name: Lint PHP entrypoints and sources
+        working-directory: sidecar
+        run: |
+          find bin src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Install Composer dependencies
+        working-directory: sidecar
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run PHPUnit test suite
+        working-directory: sidecar
+        run: vendor/bin/phpunit -c phpunit.xml.dist --testdox
+
+  activity_plugin:
+    name: Discord Activity Proxy & Plugin (Node Tests)
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Run civ13-core Discord Activity proxy tests
+        run: node --test core/tools/discord_activity/test_server.mjs
+
+      - name: Run In Absentia Activity plugin tests
+        run: node --test activity-plugin/test_ia_panel.mjs

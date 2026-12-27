@@ -1,0 +1,7 @@
+# Consistent line endings and binary assets across Windows and Linux.
+* text=auto eol=lf
+*.dmi binary
+*.png binary
+*.ogg binary
+*.wav binary
+*.zip binary

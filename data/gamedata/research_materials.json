@@ -1,0 +1,480 @@
+{
+  "schema_version": 1,
+  "quality_multipliers": {
+    "CRUDE": 0.5,
+    "COMMON": 0.75,
+    "FINE": 1.0,
+    "SUPERIOR": 1.35,
+    "EXCEPTIONAL": 1.7,
+    "MASTERWORK": 2.0
+  },
+  "research_materials": {
+    "material_research:iron_metallurgy": {
+      "id": "material_research:iron_metallurgy",
+      "name": "Iron Metallurgy Notes",
+      "category": "material_research",
+      "discipline": "smithing",
+      "tier": 1,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Empirical records of iron grain structure, slag removal, and carbon behavior under forge heat."
+    },
+    "technique_research:casting": {
+      "id": "technique_research:casting",
+      "name": "Casting Technique Folio",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 1,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Mold venting, pour temperatures, and cooling tolerances for cast metal shapes."
+    },
+    "technique_research:hilting": {
+      "id": "technique_research:hilting",
+      "name": "Hilting & Tang Notes",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 1,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Cross-disciplinary grip balance, tang peening, and binding methods shared across swords, axes, and tools."
+    },
+    "technique_research:fold_forging": {
+      "id": "technique_research:fold_forging",
+      "name": "Fold-Forging Treatise",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Layered forge-welding intervals, flux application, and fold counts that eliminate brittle inclusions."
+    },
+    "technique_research:edge_geometry": {
+      "id": "technique_research:edge_geometry",
+      "name": "Edge Geometry Diagrams",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Bevel angles, fuller placement, and center-of-percussion measurements for sharp blades."
+    },
+    "technique_research:quenching": {
+      "id": "technique_research:quenching",
+      "name": "Quenching Study",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Thermal shock curves and immersion media for hardening forged iron without shattering the spine."
+    },
+    "technique_research:tempering": {
+      "id": "technique_research:tempering",
+      "name": "Tempering Charts",
+      "category": "technique_research",
+      "discipline": "smithing",
+      "tier": 2,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Oxide color tables and oven soak durations for trading excess hardness into resilient spring."
+    },
+    "material_research:mithril_crystallography": {
+      "id": "material_research:mithril_crystallography",
+      "name": "Mithril Crystallography Codex",
+      "category": "material_research",
+      "discipline": "arcanism",
+      "tier": 3,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 100,
+      "tradeable": true,
+      "description": "Arcane lattice measurements mapping how mithril ore binds and channels ambient mana."
+    }
+  },
+  "deconstruction_drop_tables": {
+    "iron_sword:cast": {
+      "discipline": "smithing",
+      "effort_per_cycle": 30,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "material_research:iron_metallurgy",
+          "base_chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:casting",
+          "base_chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:hilting",
+          "base_chance": 0.25,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "iron_sword:folded": {
+      "discipline": "smithing",
+      "effort_per_cycle": 45,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "material_research:iron_metallurgy",
+          "base_chance": 0.50,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "research_material_id": "technique_research:fold_forging",
+          "base_chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:edge_geometry",
+          "base_chance": 0.30,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:quenching",
+          "base_chance": 0.25,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:hilting",
+          "base_chance": 0.20,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "iron_sword:tempered": {
+      "discipline": "smithing",
+      "effort_per_cycle": 40,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "material_research:iron_metallurgy",
+          "base_chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:tempering",
+          "base_chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:edge_geometry",
+          "base_chance": 0.25,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:hilting",
+          "base_chance": 0.20,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "iron_ingot:smelt": {
+      "discipline": "smithing",
+      "effort_per_cycle": 20,
+      "required_workstation": "analysis_bench",
+      "drops": [
+        {
+          "research_material_id": "material_research:iron_metallurgy",
+          "base_chance": 0.30,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    }
+  },
+  "passive_drop_relevance": {
+    "smithing": [
+      {
+        "research_material_id": "material_research:iron_metallurgy",
+        "base_passive_chance": 0.02,
+        "relevance": 1.0
+      },
+      {
+        "research_material_id": "technique_research:casting",
+        "base_passive_chance": 0.015,
+        "relevance": 0.7
+      },
+      {
+        "research_material_id": "technique_research:hilting",
+        "base_passive_chance": 0.015,
+        "relevance": 0.8
+      },
+      {
+        "research_material_id": "technique_research:edge_geometry",
+        "base_passive_chance": 0.01,
+        "relevance": 0.65
+      },
+      {
+        "research_material_id": "technique_research:fold_forging",
+        "base_passive_chance": 0.01,
+        "relevance": 0.5
+      },
+      {
+        "research_material_id": "technique_research:quenching",
+        "base_passive_chance": 0.01,
+        "relevance": 0.55
+      },
+      {
+        "research_material_id": "technique_research:tempering",
+        "base_passive_chance": 0.01,
+        "relevance": 0.55
+      }
+    ],
+    "arcanism": [
+      {
+        "research_material_id": "material_research:mithril_crystallography",
+        "base_passive_chance": 0.012,
+        "relevance": 0.8
+      }
+    ],
+    "masonry": [
+      {
+        "research_material_id": "technique_research:casting",
+        "base_passive_chance": 0.008,
+        "relevance": 0.3
+      }
+    ]
+  },
+  "experimental_trial_spaces": {
+    "iron_sword:folded": {
+      "id": "iron_sword:folded",
+      "name": "Folded Iron Blade Experimentation",
+      "discipline": "smithing",
+      "min_expertise": 10.0,
+      "prerequisite_knowledge": [
+        "iron_ingot:smelt"
+      ],
+      "required_workstation": "analysis_bench",
+      "trial_materials": {
+        "iron_ingot": 1,
+        "flux": 1,
+        "coal": 1
+      },
+      "effort_per_trial": 25,
+      "parameter_options": {
+        "temperature": ["low", "medium", "high", "white_hot"],
+        "technique": ["cast", "single_forge", "fold_weld", "cold_hammer"],
+        "quench_medium": ["air", "water", "oil", "brine"],
+        "flux_ratio": ["none", "light", "balanced", "heavy"]
+      },
+      "hidden_solution": {
+        "temperature": "white_hot",
+        "technique": "fold_weld",
+        "quench_medium": "oil",
+        "flux_ratio": "balanced"
+      },
+      "outcomes": {
+        "close_match": {
+          "min_matches": 4,
+          "observation": "The billet welds seamlessly with luminous grain bands and zero slag seams upon quenching.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:fold_forging",
+              "chance": 0.85,
+              "quantity": 1
+            },
+            {
+              "research_material_id": "technique_research:quenching",
+              "chance": 0.65,
+              "quantity": 1
+            },
+            {
+              "research_material_id": "technique_research:edge_geometry",
+              "chance": 0.45,
+              "quantity": 1
+            }
+          ]
+        },
+        "partial_match": {
+          "min_matches": 2,
+          "observation": "Promising lamination along the core, though mismatches in heat, flux, or quench caused minor warping.",
+          "rewards": [
+            {
+              "research_material_id": "material_research:iron_metallurgy",
+              "chance": 0.55,
+              "quantity": 1
+            },
+            {
+              "research_material_id": "technique_research:fold_forging",
+              "chance": 0.25,
+              "quantity": 1
+            }
+          ]
+        },
+        "miss": {
+          "min_matches": 0,
+          "observation": "The test bar cracked under the hammer with oxidized seams; fundamental parameters are far off mark.",
+          "rewards": [
+            {
+              "research_material_id": "material_research:iron_metallurgy",
+              "chance": 0.15,
+              "quantity": 1
+            }
+          ]
+        }
+      }
+    },
+    "iron_sword:tempered": {
+      "id": "iron_sword:tempered",
+      "name": "Tempered Iron Blade Experimentation",
+      "discipline": "smithing",
+      "min_expertise": 5.0,
+      "prerequisite_knowledge": [
+        "iron_ingot:smelt"
+      ],
+      "required_workstation": "analysis_bench",
+      "trial_materials": {
+        "iron_ingot": 1,
+        "oil": 1,
+        "coal": 1
+      },
+      "effort_per_trial": 20,
+      "parameter_options": {
+        "temperature": ["low", "straw", "violet", "white_hot"],
+        "technique": ["cast", "forge_and_draw", "cold_hammer"],
+        "quench_medium": ["air", "water", "oil"],
+        "soak_duration": ["brief", "moderate", "extended"]
+      },
+      "hidden_solution": {
+        "temperature": "straw",
+        "technique": "forge_and_draw",
+        "quench_medium": "oil",
+        "soak_duration": "moderate"
+      },
+      "outcomes": {
+        "close_match": {
+          "min_matches": 4,
+          "observation": "A pale straw oxide glaze spreads evenly down the spine; the edge flexes and springs true.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:tempering",
+              "chance": 0.85,
+              "quantity": 1
+            },
+            {
+              "research_material_id": "technique_research:edge_geometry",
+              "chance": 0.55,
+              "quantity": 1
+            }
+          ]
+        },
+        "partial_match": {
+          "min_matches": 2,
+          "observation": "Partial springiness achieved, but uneven oxide tinting indicates suboptimal soak or temperature.",
+          "rewards": [
+            {
+              "research_material_id": "technique_research:tempering",
+              "chance": 0.30,
+              "quantity": 1
+            },
+            {
+              "research_material_id": "material_research:iron_metallurgy",
+              "chance": 0.40,
+              "quantity": 1
+            }
+          ]
+        },
+        "miss": {
+          "min_matches": 0,
+          "observation": "The test blade snapped cleanly or stayed soft as lead; adjust heat cycle and medium.",
+          "rewards": [
+            {
+              "research_material_id": "material_research:iron_metallurgy",
+              "chance": 0.15,
+              "quantity": 1
+            }
+          ]
+        }
+      }
+    },
+    "material_research:mithril_crystallography": {
+      "id": "material_research:mithril_crystallography",
+      "name": "Mithril Crystallography Trials",
+      "discipline": "arcanism",
+      "min_expertise": 15.0,
+      "prerequisite_knowledge": [
+        "chalice_refill:channel"
+      ],
+      "required_workstation": "analysis_bench",
+      "trial_materials": {
+        "mithril_ore": 1,
+        "refined_flux": 1,
+        "mana_crystal": 1
+      },
+      "effort_per_trial": 35,
+      "parameter_options": {
+        "resonance_tuning": ["damped", "harmonic", "overdriven"],
+        "flux_catalyst": ["none", "standard_flux", "refined_flux"],
+        "conduit_metal": ["iron", "tin", "copper"],
+        "ambient_phase": ["low_tide", "steady_ward", "surge"]
+      },
+      "hidden_solution": {
+        "resonance_tuning": "harmonic",
+        "flux_catalyst": "refined_flux",
+        "conduit_metal": "copper",
+        "ambient_phase": "steady_ward"
+      },
+      "outcomes": {
+        "close_match": {
+          "min_matches": 4,
+          "observation": "The mithril lattice sings in clear harmonic resonance through copper leads, yielding crisp crystallographic plates.",
+          "rewards": [
+            {
+              "research_material_id": "material_research:mithril_crystallography",
+              "chance": 0.90,
+              "quantity": 1
+            }
+          ]
+        },
+        "partial_match": {
+          "min_matches": 2,
+          "observation": "Brief arcane luminescence flares along fracture planes before dampening; tuning or conduit needs refinement.",
+          "rewards": [
+            {
+              "research_material_id": "material_research:mithril_crystallography",
+              "chance": 0.35,
+              "quantity": 1
+            }
+          ]
+        },
+        "miss": {
+          "min_matches": 0,
+          "observation": "Mana discharges chaotically into the bench with no readable crystal pattern.",
+          "rewards": []
+        }
+      }
+    }
+  }
+}

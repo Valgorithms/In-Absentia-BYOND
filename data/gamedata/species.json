@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "species": {
+    "human": {
+      "id": "human",
+      "name": "Human",
+      "unlocked_by_default": true,
+      "skillpoint_cost": 0,
+      "unlock_requirement": null,
+      "stat_modifiers": {
+        "str": 1.0,
+        "dex": 1.0,
+        "con": 1.0,
+        "int": 1.0,
+        "wis": 1.0,
+        "cha": 1.0
+      },
+      "base_stamina_pool": 100,
+      "stamina_regen_multiplier": 1.0,
+      "carry_capacity_multiplier": 1.0,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "adaptable"
+      ],
+      "starter_knowledge": [
+        "iron_ingot:smelt",
+        "stone_wall_repair:basic",
+        "chalice_refill:channel"
+      ],
+      "description": "Balanced and adaptable builders of the struggling kingdom, suited to any craft, study, or civic office."
+    },
+    "orc": {
+      "id": "orc",
+      "name": "Orc",
+      "unlocked_by_default": true,
+      "skillpoint_cost": 0,
+      "unlock_requirement": null,
+      "stat_modifiers": {
+        "str": 1.2,
+        "dex": 1.0,
+        "con": 1.2,
+        "int": 0.8,
+        "wis": 1.0,
+        "cha": 0.8
+      },
+      "base_stamina_pool": 115,
+      "stamina_regen_multiplier": 1.05,
+      "carry_capacity_multiplier": 1.15,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "poison_resistance"
+      ],
+      "starter_knowledge": [
+        "iron_ingot:smelt",
+        "stone_wall_repair:basic"
+      ],
+      "description": "Tireless physical laborers and stalwart smiths with natural toxin resistance, less inclined toward abstract scholarship."
+    },
+    "aetherwing_avian": {
+      "id": "aetherwing_avian",
+      "name": "Aetherwing (Avian)",
+      "unlocked_by_default": false,
+      "skillpoint_cost": 4,
+      "unlock_requirement": {
+        "type": "prestige",
+        "min_prestige": 250
+      },
+      "stat_modifiers": {
+        "str": 0.85,
+        "dex": 1.2,
+        "con": 0.85,
+        "int": 1.1,
+        "wis": 1.2,
+        "cha": 1.0
+      },
+      "base_stamina_pool": 90,
+      "stamina_regen_multiplier": 1.1,
+      "carry_capacity_multiplier": 0.8,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "gliding_flight",
+        "miasma_scouting"
+      ],
+      "starter_knowledge": [
+        "chalice_refill:channel",
+        "stone_wall_repair:basic"
+      ],
+      "description": "Keen-eyed winged scouts and scholars able to glide across multi-storey terraces and read frontier Miasma currents."
+    },
+    "ironhoof_strider": {
+      "id": "ironhoof_strider",
+      "name": "Ironhoof Strider (Mount-Adapted)",
+      "unlocked_by_default": false,
+      "skillpoint_cost": 4,
+      "unlock_requirement": {
+        "type": "legacy_achievement",
+        "achievement_id": "frontier_caravan_master"
+      },
+      "stat_modifiers": {
+        "str": 1.25,
+        "dex": 1.1,
+        "con": 1.15,
+        "int": 0.85,
+        "wis": 0.95,
+        "cha": 0.9
+      },
+      "base_stamina_pool": 125,
+      "stamina_regen_multiplier": 1.0,
+      "carry_capacity_multiplier": 1.5,
+      "allow_mount": true,
+      "rider_weight_discount": 0.5,
+      "traits": [
+        "rideable_mount",
+        "heavy_hauler"
+      ],
+      "starter_knowledge": [
+        "stone_wall_repair:basic",
+        "iron_ingot:smelt"
+      ],
+      "description": "Playable quadrupedal caravan-kin who haul heavy frontier stone and carry allied riders at half encumbrance weight."
+    }
+  }
+}
