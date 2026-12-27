@@ -108,10 +108,15 @@ try {
         $existingLd = (string) ($ddEnv['LD_LIBRARY_PATH'] ?? '');
         $ddEnv['LD_LIBRARY_PATH'] = $existingLd !== '' ? ($ddDir . ':' . $existingLd) : $ddDir;
     }
-    $ddCmd = [$ddBin, $dmbPath, (string) $byondPort, '-trusted', '-log', $ddLog];
+    $ddCmd = [$ddBin, $dmbPath, (string) $byondPort, '-trusted'];
     if (PHP_OS_FAMILY === 'Windows') {
+        $ddCmd[] = '-log';
+        $ddCmd[] = $ddLog;
         $ddCmd[] = '-invisible';
         $ddCmd[] = '-close';
+    } else {
+        // Linux DreamDaemon forbids absolute paths for -log; stdout/stderr already capture logs cleanly.
+        $ddCmd[] = '-lognull';
     }
     $ddPipes = [];
     $ddProc = proc_open(
