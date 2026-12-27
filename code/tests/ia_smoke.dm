@@ -385,6 +385,33 @@ var/global/ia_smoke_checks = 0
 	var/list/md_api = json_decode(agent_api().handle(list("agent" = "gateway", "token" = tok, "action" = "ia_market_deliver", "args" = json_encode(list("listing_id" = "lst_1", "buyer_character_id" = apprentice.ia_char_id, "item_id" = "iron_ingot", "quantity" = 3))), "127.0.0.1:45000"))
 	ia_smoke_check(islist(md_api) && md_api["ok"] && md_api["result"]["delivered"], "agent_api ia_market_deliver delivered purchased stack")
 
+	// 18. civ13-core Assembly Core & MFD v2 availability + C13ASM/2 roundtrip
+#ifdef CORE_HAS_MFD_V2
+	ia_smoke_check(TRUE, "CORE_HAS_MFD_V2 defined")
+	var/datum/mfd/smoke_mfd = new
+	smoke_mfd.page = "CONTRACTS"
+	SET_WEAK_ON(smoke_mfd, source, scholar)
+	var/list/mfd_first = smoke_mfd.reading()
+	smoke_mfd.last_reading_digest = md5(json_encode(mfd_first))
+	smoke_mfd.mark_ready(FALSE)
+	ia_smoke_check(smoke_mfd.client_ready && !smoke_mfd.send(FALSE), "MFD v2 ready handshake suppresses duplicate steady push")
+	qdel(smoke_mfd)
+#else
+	ia_smoke_check(FALSE, "CORE_HAS_MFD_V2 missing")
+#endif
+#ifdef CORE_HAS_ASSEMBLY
+	ia_smoke_check(TRUE, "CORE_HAS_ASSEMBLY defined")
+	var/datum/assembly_blueprint/bp = new("ia_smoke_wagon", "Smoke Wagon")
+	bp.set_cell(0, 0, 0, "frame", "wood", "oak", 100)
+	var/encoded_bp = bp.encode()
+	var/datum/assembly_blueprint/decoded_bp = assembly_blueprint_decode(encoded_bp)
+	ia_smoke_check(istype(decoded_bp) && decoded_bp.encode() == encoded_bp, "Assembly Core C13ASM/2 blueprint encode/decode roundtrip")
+	qdel(decoded_bp)
+	qdel(bp)
+#else
+	ia_smoke_check(FALSE, "CORE_HAS_ASSEMBLY missing")
+#endif
+
 	if (!ia_smoke_failed)
 		text2file("PASS ([ia_smoke_checks] checks)\n", "ia_smoke_result.txt")
 	del(world)

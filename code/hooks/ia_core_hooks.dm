@@ -85,15 +85,15 @@
 /datum/core_hooks/in_absentia/free_view_on_tilt_changed(client/C, on)
 	tilted_clients = max(0, tilted_clients + (on ? 1 : -1))
 
-// --- Asset Streaming hooks (forward-compatible with civ13-core assets module) ---
+// --- Asset Streaming hooks (civ13-core assets module) ----------------------
 
-/datum/core_hooks/in_absentia/proc/asset_manifest_path()
+/datum/core_hooks/in_absentia/asset_manifest_path()
 	return "tools/assets/packs.json"
 
-/datum/core_hooks/in_absentia/proc/asset_preload_policy()
+/datum/core_hooks/in_absentia/asset_preload_policy()
 	return 1
 
-/datum/core_hooks/in_absentia/proc/asset_client_context(C)
+/datum/core_hooks/in_absentia/asset_client_context(C)
 	return list(
 		"region" = world_key,
 		"ruleset" = round_rules().current ? round_rules().current.id : "in_absentia_persistent",
