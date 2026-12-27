@@ -34,6 +34,7 @@ function mfdSay(text) {
   document.getElementById("say").textContent = text || "";
 }
 if (INIT && INIT.FIRST) { mfdData(INIT.FIRST); }
+if (INIT && INIT.REF) { location.href = "byond://?src=" + INIT.REF + ";mfd=mfd_ready"; }
 </script>
 </body>
 </html>"}
