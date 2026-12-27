@@ -114,9 +114,6 @@ try {
         $ddCmd[] = $ddLog;
         $ddCmd[] = '-invisible';
         $ddCmd[] = '-close';
-    } else {
-        // Linux DreamDaemon forbids absolute paths for -log; stdout/stderr already capture logs cleanly.
-        $ddCmd[] = '-lognull';
     }
     $ddPipes = [];
     $ddProc = proc_open(
