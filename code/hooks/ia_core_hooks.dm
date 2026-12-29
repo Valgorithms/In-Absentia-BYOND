@@ -85,8 +85,11 @@
 /datum/core_hooks/in_absentia/fog_view_density_at(mob/M)
 	if (!M)
 		return 0
-	var/turf/T = get_turf(M)
-	if (!T)
+	var/atom/A = M
+	while (A && !isturf(A))
+		A = A.loc
+	var/turf/T = A
+	if (!isturf(T))
 		return 0
 	var/miasma = isnum(T.ia_miasma_ambient) ? clamp(T.ia_miasma_ambient, 0, 1) : 0
 	if (istype(T, /turf/open/miasma))
@@ -98,8 +101,11 @@
 	return clamp(miasma, 0, 1)
 
 /datum/core_hooks/in_absentia/fog_view_tint(mob/M)
-	var/turf/T = M ? get_turf(M) : null
-	if (istype(T, /turf/open/miasma) || (T && T.ia_miasma_ambient > 0.35))
+	var/atom/A = M
+	while (A && !isturf(A))
+		A = A.loc
+	var/turf/T = A
+	if (istype(T, /turf/open/miasma) || (isturf(T) && T.ia_miasma_ambient > 0.35))
 		return "#766e92"
 	return "#6c748c"
 
