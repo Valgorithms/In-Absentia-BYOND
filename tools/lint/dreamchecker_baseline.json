@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "release": "suite-1.12",
+  "environment": "in_absentia.dme",
+  "head": null,
+  "total": 18,
+  "by_severity": {
+    "error": 0,
+    "warning": 18,
+    "hint": 0,
+    "info": 0,
+    "note": 0
+  },
+  "by_category": {
+    "warning: proc call requires static type: \"Copy\"": 15,
+    "warning: Can't define procs SpacemanDMM_should_not_sleep outside their initial definition": 2,
+    "warning: proc call requires static type: \"resolve\"": 1
+  },
+  "note": "Counts per dreamchecker message with numbers replaced by N. A count may only fall; regenerate with dreamchecker_lint.py check --receipt <receipt> --baseline <baseline> --write."
+}

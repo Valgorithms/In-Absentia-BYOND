@@ -66,7 +66,7 @@
 /// Applies combat wear to Armory gear & Minuteman defenders during a raid, returning defense casualty summary.
 /datum/ia_zone/proc/apply_raid_armory_engagement(threat_score, breached = FALSE)
 	var/wear_amt = max(5, round(threat_score * 0.2))
-	var/list/worn_items = 0
+	var/worn_items = 0
 	if (islist(armory_items))
 		for (var/list/row in armory_items)
 			if (islist(row) && (row["durability"] || 0) > 0)
