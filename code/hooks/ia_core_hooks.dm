@@ -77,6 +77,49 @@
 /datum/core_hooks/in_absentia/env_cell_sealed(turf/T, storey = 0)
 	return isturf(T) ? T.density : TRUE
 
+// --- Volumetric rolling mist / fog hooks (core/modules/env_sim/fog_view.dm) -
+
+/datum/core_hooks/in_absentia/fog_view_icon()
+	return 'core/core/icons/weather_fog.dmi'
+
+/datum/core_hooks/in_absentia/fog_view_density_at(mob/M)
+	if (!M)
+		return 0
+	var/atom/A = M
+	while (A && !isturf(A))
+		A = A.loc
+	var/turf/T = A
+	if (!isturf(T))
+		return 0
+	var/miasma = isnum(T.ia_miasma_ambient) ? clamp(T.ia_miasma_ambient, 0, 1) : 0
+	if (istype(T, /turf/open/miasma))
+		miasma = max(miasma, 0.75)
+	if (SSenv_weather && !QDELETED(SSenv_weather))
+		var/datum/env_field_grid/EG = SSenv_weather.get_grid(T.z)
+		if (EG && EG.survey_done)
+			miasma = max(miasma, EG.fog_at(T.x, T.y))
+	return clamp(miasma, 0, 1)
+
+/datum/core_hooks/in_absentia/fog_view_tint(mob/M)
+	var/atom/A = M
+	while (A && !isturf(A))
+		A = A.loc
+	var/turf/T = A
+	if (istype(T, /turf/open/miasma) || (isturf(T) && T.ia_miasma_ambient > 0.35))
+		return "#766e92"
+	return "#6c748c"
+
+/datum/core_hooks/in_absentia/fog_view_light_beam(mob/M)
+	if (!M || !M.luminosity)
+		return null
+	return list(
+		"dir" = M.dir,
+		"power" = clamp(M.luminosity / 5, 0.5, 1.2),
+		"range" = clamp(M.luminosity + 1, 3, 10),
+		"color" = "#ffdfb4",
+		"directional" = FALSE,
+	)
+
 // --- 2.5D Free View hooks (core/modules/free_view/) ------------------------
 
 /datum/core_hooks/in_absentia/free_view_new_view(client/C)

@@ -1,4 +1,6 @@
 {
   "schema": 1,
-  "lookups": {}
+  "lookups": {
+    "core/core/modules/recording/recording_manager.dm|/datum/recording_session/capture_frame|for (var/atom/movable/A as anything in T)": 1
+  }
 }
