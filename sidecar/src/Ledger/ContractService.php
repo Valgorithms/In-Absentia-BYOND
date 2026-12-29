@@ -21,6 +21,7 @@ final class ContractService
         private readonly GameDataLoader $gamedata,
         private readonly WebSocketHub $wsHub,
         private readonly ?TopicClient $topicClient = null,
+        private readonly ?EconomyService $economy = null,
     ) {
     }
 
@@ -166,10 +167,81 @@ final class ContractService
         ]);
 
         $contract = $this->getContract($effectiveId);
+
+        if (isset($input['wage_pool_wu']) && is_numeric($input['wage_pool_wu']) && (float) $input['wage_pool_wu'] > 0.0 && $this->economy !== null) {
+            $contract['wage_escrow'] = $this->economy->escrowContractWage(
+                $accountId,
+                $effectiveId,
+                $characterId,
+                (float) $input['wage_pool_wu']
+            );
+        }
+
         $this->wsHub->publish('character:' . $characterId, 'contract.started', $contract);
         if ($zoneUuid !== '') {
             $this->wsHub->publish('zone:' . $zoneUuid, 'contract.started', $contract);
         }
+
+        return $contract;
+    }
+
+    /**
+     * Declare an EXCAVATE_RUIN contract to excavate a buried ruin and recover unidentified relics.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createExcavateContract(string $accountId, array $input, ?AuditService $audit = null): array
+    {
+        $characterId = (string) ($input['character_id'] ?? '');
+        $ruinId = (string) ($input['ruin_id'] ?? '');
+        if ($characterId === '' || $ruinId === '') {
+            throw new HttpException(400, 'MISSING_EXCAVATE_PARAMS', 'character_id and ruin_id are required.');
+        }
+        $char = $this->accounts->assertCharacterOwnedBy($characterId, $accountId);
+        $ruin = $this->gamedata->ruin($ruinId);
+        if ($ruin === null) {
+            throw new HttpException(404, 'UNKNOWN_RUIN', "Unknown ruin: {$ruinId}");
+        }
+
+        $rawZone = (string) ($input['zone_id'] ?? 'ironhaven');
+        $zoneSlug = $this->resolveZoneSlug($rawZone) ?? 'ironhaven';
+        $zoneUuid = $this->resolveZoneUuid($rawZone) ?? (string) ($char['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
+        $contractId = Uuid::v4();
+
+        $remote = $this->topicClient !== null
+            ? $this->topicClient->ruinExcavate([
+                'contract_id' => $contractId,
+                'character_id' => $characterId,
+                'zone_id' => $zoneSlug,
+                'ruin_id' => $ruinId,
+                'contribution_mode' => strtoupper((string) ($input['contribution_mode'] ?? 'OPEN')),
+            ], $characterId)
+            : [];
+
+        $effectiveId = (string) ($remote['id'] ?? $remote['contract_id'] ?? $contractId);
+        $this->upsertReadModel([
+            'id' => $effectiveId,
+            'owner_id' => $characterId,
+            'zone_id' => $zoneUuid,
+            'type' => 'EXCAVATE_RUIN',
+            'knowledge_variant' => null,
+            'target_knowledge' => $ruinId,
+            'commitment_category' => 'PHYSICAL_LABOR',
+            'status' => (string) ($remote['status'] ?? 'ACTIVE'),
+            'effort_required' => (float) ($remote['effort_required'] ?? ($ruin['effort_required'] ?? 120)),
+            'effort_invested' => (float) ($remote['effort_invested'] ?? 0.0),
+            'drain_rate' => (float) ($remote['drain_rate'] ?? 1.1),
+            'contribution_mode' => strtoupper((string) ($input['contribution_mode'] ?? 'OPEN')),
+            'output_spec' => ['type' => 'ruin_excavation', 'ruin_id' => $ruinId, 'name' => $ruin['name']],
+        ]);
+
+        $contract = $this->getContract($effectiveId);
+        $audit?->record($accountId, $characterId, 'contract', $effectiveId, 'contract.excavate', null, [
+            'ruin_id' => $ruinId,
+            'zone_id' => $zoneUuid,
+        ]);
+        $this->wsHub->publish('zone:' . $zoneUuid, 'contract.started', $contract);
 
         return $contract;
     }
@@ -491,6 +563,12 @@ final class ContractService
         $contract = $this->getContract($contractId);
         if (isset($remote['materials_recovered'])) {
             $contract['materials_recovered'] = $remote['materials_recovered'];
+        }
+        if ($this->economy !== null) {
+            $refund = $this->economy->refundContractWages($contractId);
+            if ($refund !== null) {
+                $contract['wage_refund'] = $refund;
+            }
         }
         $this->wsHub->publish('character:' . $ownerId, 'contract.cancelled', $contract);
 

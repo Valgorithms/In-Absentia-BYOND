@@ -333,6 +333,81 @@ final class TopicClient
         return $this->callAction('ia_market_deliver', $payload, $actor);
     }
 
+    /** @param array<string, mixed> $payload */
+    public function standingOrdersSet(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_standing_orders_set', $payload, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function equipItem(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_equip_item', $payload, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function armoryDonate(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_armory_donate', $payload, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function ruinExcavate(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_ruin_excavate', $payload, $actor);
+    }
+
+    public function anomalyScan(string $zoneId = 'ironhaven', ?string $characterId = null, ?string $actor = null): array
+    {
+        $args = ['zone_id' => $zoneId];
+        if ($characterId !== null && $characterId !== '') {
+            $args['character_id'] = $characterId;
+        }
+
+        return $this->callAction('ia_anomaly_scan', $args, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function transmogrify(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_transmogrify', $payload, $actor);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function greatWorkContribute(array $payload, ?string $actor = null): array
+    {
+        return $this->callAction('ia_great_work_contribute', $payload, $actor);
+    }
+
+    public function frontierRingGenerate(int $ringNumber, ?string $characterId = null, ?string $actor = null): array
+    {
+        $args = ['ring_number' => $ringNumber];
+        if ($characterId !== null && $characterId !== '') {
+            $args['character_id'] = $characterId;
+        }
+
+        return $this->callAction('ia_frontier_ring_generate', $args, $actor);
+    }
+
+    /** @param list<array<string, mixed>> $offices */
+    public function officeBuffsSync(string $zoneId, array $offices, ?string $actor = null): array
+    {
+        return $this->callAction('ia_office_buffs_sync', [
+            'zone_id' => $zoneId,
+            'offices' => $offices,
+        ], $actor);
+    }
+
+    public function chronicleQuery(int $limit = 50, ?string $eventType = null, ?string $actor = null): array
+    {
+        $args = ['limit' => $limit];
+        if ($eventType !== null && $eventType !== '') {
+            $args['event_type'] = $eventType;
+        }
+
+        return $this->callAction('ia_chronicle_query', $args, $actor);
+    }
+
     private function recordAuthFailure(float $now): void
     {
         $this->consecutiveAuthFailures++;

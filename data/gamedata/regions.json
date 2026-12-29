@@ -79,5 +79,27 @@
       ],
       "description": "High-mana subterranean caverns teeming with luminous mithril ore seams and lethal ambient Miasma."
     }
+  },
+  "procedural_frontier_rings": {
+    "start_ring": 4,
+    "seed_salt": "in_absentia_frontier_v1",
+    "miasma_base": 0.95,
+    "miasma_per_ring": 0.12,
+    "miasma_cap": 2.5,
+    "mana_base": 120,
+    "mana_per_ring": 20,
+    "ruin_density_base": 0.35,
+    "ruin_density_per_ring": 0.08,
+    "ruin_density_cap": 0.95,
+    "pylons_base": 3,
+    "pylons_per_ring": 1,
+    "research_drift_modulo": 4,
+    "overexpansion_decay": {
+      "min_chalice_charge_ratio": 0.35,
+      "neglect_raids_before_degrade": 2,
+      "miasma_reclaim_pushback_rate": 0.15,
+      "max_unanchored_rings": 2,
+      "description": "Outer reclaimed frontier rings degrade and slip back under Miasma when Chalice reserves fall below 35% or pylons go unmaintained across raids."
+    }
   }
 }

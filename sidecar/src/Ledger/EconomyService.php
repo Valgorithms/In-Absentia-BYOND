@@ -6,6 +6,7 @@ namespace InAbsentia\Sidecar\Ledger;
 
 use InAbsentia\Sidecar\Bridge\TopicClient;
 use InAbsentia\Sidecar\Database\Uuid;
+use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Domain\WorkUnit;
 use InAbsentia\Sidecar\Security\HttpException;
 use PDO;
@@ -17,6 +18,7 @@ final class EconomyService
         private readonly AccountService $accounts,
         private readonly ?TopicClient $topicClient = null,
         private readonly ?AuditService $audit = null,
+        private readonly ?GameDataLoader $gamedata = null,
     ) {
     }
 
@@ -56,8 +58,10 @@ final class EconomyService
 
         $this->pdo->beginTransaction();
         try {
-            $updChar = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu + :net WHERE id = :cid');
-            $updChar->execute(['net' => $split['net'], 'cid' => $characterId]);
+            $updChar = $this->pdo->prepare(
+                'UPDATE characters SET wallet_wu = wallet_wu + :net, wu_earned_total = wu_earned_total + :gross WHERE id = :cid'
+            );
+            $updChar->execute(['net' => $split['net'], 'gross' => $split['gross'], 'cid' => $characterId]);
 
             $insNet = $this->pdo->prepare(
                 'INSERT INTO wu_transactions (id, idempotency_key, from_type, from_id, to_type, to_id, amount, reason, contract_id, metadata_json)
@@ -446,10 +450,488 @@ final class EconomyService
     }
 
     /**
-     * Verify double-entry conservation invariant across all wu_transactions:
-     * total minted from CONTRACT sources equals net change across CHARACTER wallets + TREASURY balances.
+     * Escrow WU from contract owner's wallet into escrowed_contract_wages for pro-rata contributor payouts.
      *
-     * @return array{balanced: bool, minted_wu: float, net_character_wu: float, net_treasury_wu: float, delta: float}
+     * @return array<string, mixed>
+     */
+    public function escrowContractWage(string $accountId, string $contractId, string $ownerCharacterId, float $wagePoolWu): array
+    {
+        $wagePoolWu = round($wagePoolWu, 6);
+        if ($wagePoolWu <= 0.0) {
+            throw new HttpException(400, 'INVALID_WAGE_POOL', 'wage_pool_wu must be positive.');
+        }
+        $owner = $this->accounts->assertCharacterOwnedBy($ownerCharacterId, $accountId);
+        if ((float) $owner['wallet_wu'] < $wagePoolWu) {
+            throw new HttpException(422, 'INSUFFICIENT_FUNDS', 'Insufficient WU balance to escrow contract wage pool.');
+        }
+
+        $txId = Uuid::v4();
+        $this->pdo->beginTransaction();
+        try {
+            $debit = $this->pdo->prepare(
+                'UPDATE characters SET wallet_wu = wallet_wu - :amt WHERE id = :cid AND wallet_wu >= :amt2'
+            );
+            $debit->execute(['amt' => $wagePoolWu, 'cid' => $ownerCharacterId, 'amt2' => $wagePoolWu]);
+            if ($debit->rowCount() === 0) {
+                throw new HttpException(422, 'INSUFFICIENT_FUNDS', 'Insufficient WU balance to escrow contract wage pool.');
+            }
+
+            $insEscrow = $this->pdo->prepare(
+                'INSERT INTO escrowed_contract_wages (contract_id, owner_character_id, total_wu, remaining_wu, status)
+                 VALUES (:cid, :oid, :tot, :rem, :st)'
+            );
+            $insEscrow->execute([
+                'cid' => $contractId,
+                'oid' => $ownerCharacterId,
+                'tot' => $wagePoolWu,
+                'rem' => $wagePoolWu,
+                'st' => 'escrowed',
+            ]);
+
+            $insTx = $this->pdo->prepare(
+                'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, contract_id, metadata_json)
+                 VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :cid, :meta)'
+            );
+            $insTx->execute([
+                'id' => $txId,
+                'ft' => 'CHARACTER',
+                'fid' => $ownerCharacterId,
+                'tt' => 'MARKET',
+                'tid' => 'wage_escrow:' . $contractId,
+                'amt' => $wagePoolWu,
+                'reason' => 'contract_wage_escrow',
+                'cid' => $contractId,
+                'meta' => json_encode(['owner_character_id' => $ownerCharacterId], JSON_THROW_ON_ERROR),
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return [
+            'contract_id' => $contractId,
+            'total_wu' => $wagePoolWu,
+            'status' => 'escrowed',
+            'transaction_id' => $txId,
+        ];
+    }
+
+    /**
+     * Pro-rata distribution of escrowed contract wages to contributors upon contract completion.
+     *
+     * @param list<array<string, mixed>> $contributors
+     * @return list<array<string, mixed>>
+     */
+    public function distributeContractWages(string $contractId, array $contributors): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM escrowed_contract_wages WHERE contract_id = :cid AND status = :st');
+        $stmt->execute(['cid' => $contractId, 'st' => 'escrowed']);
+        $escrow = $stmt->fetch();
+        if ($escrow === false) {
+            return [];
+        }
+
+        $pool = (float) $escrow['remaining_wu'];
+        $totalEffort = 0.0;
+        $eligible = [];
+        foreach ($contributors as $c) {
+            $cid = (string) ($c['character_id'] ?? $c['char_id'] ?? '');
+            $eff = max(0.0, (float) ($c['effort_invested'] ?? 0.0));
+            if ($cid !== '' && $eff > 0.0) {
+                $eligible[$cid] = ($eligible[$cid] ?? 0.0) + $eff;
+                $totalEffort += $eff;
+            }
+        }
+        if ($eligible === [] || $totalEffort <= 0.0) {
+            $eligible[(string) $escrow['owner_character_id']] = 1.0;
+            $totalEffort = 1.0;
+        }
+
+        $payouts = [];
+        $distributed = 0.0;
+        $keys = array_keys($eligible);
+        $lastIdx = count($keys) - 1;
+        $now = gmdate('c');
+
+        $this->pdo->beginTransaction();
+        try {
+            $upd = $this->pdo->prepare(
+                'UPDATE escrowed_contract_wages SET remaining_wu = 0, status = :st, settled_at = :ts WHERE contract_id = :cid AND status = :prev'
+            );
+            $upd->execute(['st' => 'distributed', 'ts' => $now, 'cid' => $contractId, 'prev' => 'escrowed']);
+            if ($upd->rowCount() === 0) {
+                $this->pdo->rollBack();
+
+                return [];
+            }
+
+            foreach ($keys as $idx => $charId) {
+                $share = ($idx === $lastIdx)
+                    ? round($pool - $distributed, 6)
+                    : round($pool * ($eligible[$charId] / $totalEffort), 6);
+                if ($share <= 0.0) {
+                    continue;
+                }
+                $distributed = round($distributed + $share, 6);
+
+                $credit = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu + :amt WHERE id = :cid');
+                $credit->execute(['amt' => $share, 'cid' => $charId]);
+
+                $txId = Uuid::v4();
+                $insTx = $this->pdo->prepare(
+                    'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, contract_id, metadata_json)
+                     VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :cid, :meta)'
+                );
+                $insTx->execute([
+                    'id' => $txId,
+                    'ft' => 'MARKET',
+                    'fid' => 'wage_escrow:' . $contractId,
+                    'tt' => 'CHARACTER',
+                    'tid' => $charId,
+                    'amt' => $share,
+                    'reason' => 'contract_wage_payout',
+                    'cid' => $contractId,
+                    'meta' => json_encode(['effort' => $eligible[$charId], 'total_effort' => $totalEffort], JSON_THROW_ON_ERROR),
+                ]);
+
+                $payouts[] = [
+                    'character_id' => $charId,
+                    'amount_wu' => $share,
+                    'transaction_id' => $txId,
+                ];
+            }
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $payouts;
+    }
+
+    /**
+     * Refund escrowed contract wages back to the owner on contract cancellation.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function refundContractWages(string $contractId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM escrowed_contract_wages WHERE contract_id = :cid AND status = :st');
+        $stmt->execute(['cid' => $contractId, 'st' => 'escrowed']);
+        $escrow = $stmt->fetch();
+        if ($escrow === false) {
+            return null;
+        }
+
+        $refund = (float) $escrow['remaining_wu'];
+        $ownerId = (string) $escrow['owner_character_id'];
+        $txId = Uuid::v4();
+        $now = gmdate('c');
+
+        $this->pdo->beginTransaction();
+        try {
+            $upd = $this->pdo->prepare(
+                'UPDATE escrowed_contract_wages SET remaining_wu = 0, status = :st, settled_at = :ts WHERE contract_id = :cid AND status = :prev'
+            );
+            $upd->execute(['st' => 'refunded', 'ts' => $now, 'cid' => $contractId, 'prev' => 'escrowed']);
+            if ($upd->rowCount() === 0) {
+                $this->pdo->rollBack();
+
+                return null;
+            }
+
+            $credit = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu + :amt WHERE id = :cid');
+            $credit->execute(['amt' => $refund, 'cid' => $ownerId]);
+
+            $insTx = $this->pdo->prepare(
+                'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, contract_id, metadata_json)
+                 VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :cid, :meta)'
+            );
+            $insTx->execute([
+                'id' => $txId,
+                'ft' => 'MARKET',
+                'fid' => 'wage_escrow:' . $contractId,
+                'tt' => 'CHARACTER',
+                'tid' => $ownerId,
+                'amt' => $refund,
+                'reason' => 'contract_wage_refund',
+                'cid' => $contractId,
+                'meta' => '{}',
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return ['contract_id' => $contractId, 'refunded_wu' => $refund, 'transaction_id' => $txId];
+    }
+
+    // -------------------------------------------------------------------------
+    // Commission Buy Orders (Wave B)
+    // -------------------------------------------------------------------------
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listCommissions(?string $status = 'open', ?string $itemType = null): array
+    {
+        $sql = 'SELECT * FROM commission_orders WHERE 1=1';
+        $params = [];
+        if ($status !== null && $status !== '') {
+            $sql .= ' AND status = :st';
+            $params['st'] = $status;
+        }
+        if ($itemType !== null && $itemType !== '') {
+            $sql .= ' AND item_type = :it';
+            $params['it'] = $itemType;
+        }
+        $sql .= ' ORDER BY created_at DESC';
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $out[] = $this->formatCommission($row);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createCommission(string $accountId, array $input): array
+    {
+        $buyerId = (string) ($input['character_id'] ?? '');
+        $itemType = trim((string) ($input['item_type'] ?? ''));
+        $rewardWu = round((float) ($input['reward_wu'] ?? 0.0), 6);
+        $minQuality = strtoupper((string) ($input['min_quality'] ?? 'COMMON'));
+        $requiredRune = isset($input['required_rune']) && is_string($input['required_rune']) && trim($input['required_rune']) !== ''
+            ? trim($input['required_rune'])
+            : null;
+        $quantity = max(1, (int) ($input['quantity'] ?? 1));
+
+        if ($buyerId === '' || $itemType === '' || $rewardWu <= 0.0) {
+            throw new HttpException(400, 'INVALID_COMMISSION', 'character_id, item_type, and positive reward_wu are required.');
+        }
+
+        $buyer = $this->accounts->assertCharacterOwnedBy($buyerId, $accountId);
+        if ((float) $buyer['wallet_wu'] < $rewardWu) {
+            throw new HttpException(422, 'INSUFFICIENT_FUNDS', 'Insufficient WU to escrow commission reward.');
+        }
+
+        $commId = Uuid::v4();
+        $txId = Uuid::v4();
+        $this->pdo->beginTransaction();
+        try {
+            $debit = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu - :amt WHERE id = :cid AND wallet_wu >= :amt2');
+            $debit->execute(['amt' => $rewardWu, 'cid' => $buyerId, 'amt2' => $rewardWu]);
+            if ($debit->rowCount() === 0) {
+                throw new HttpException(422, 'INSUFFICIENT_FUNDS', 'Insufficient WU to escrow commission reward.');
+            }
+
+            $ins = $this->pdo->prepare(
+                'INSERT INTO commission_orders (id, buyer_character_id, item_type, min_quality, required_rune, quantity, reward_wu, status)
+                 VALUES (:id, :bid, :it, :mq, :rr, :qty, :rw, :st)'
+            );
+            $ins->execute([
+                'id' => $commId,
+                'bid' => $buyerId,
+                'it' => $itemType,
+                'mq' => $minQuality,
+                'rr' => $requiredRune,
+                'qty' => $quantity,
+                'rw' => $rewardWu,
+                'st' => 'open',
+            ]);
+
+            $insTx = $this->pdo->prepare(
+                'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, metadata_json)
+                 VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :meta)'
+            );
+            $insTx->execute([
+                'id' => $txId,
+                'ft' => 'CHARACTER',
+                'fid' => $buyerId,
+                'tt' => 'MARKET',
+                'tid' => 'commission:' . $commId,
+                'amt' => $rewardWu,
+                'reason' => 'commission_escrow',
+                'meta' => json_encode(['commission_id' => $commId, 'item_type' => $itemType], JSON_THROW_ON_ERROR),
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $res = $this->getCommission($commId);
+        $this->audit?->record($accountId, $buyerId, 'commission', $commId, 'commission.created', null, $res);
+
+        return $res;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function fulfillCommission(string $accountId, string $commissionId, string $fulfillerCharId, string $itemId): array
+    {
+        $this->accounts->assertCharacterOwnedBy($fulfillerCharId, $accountId);
+        $stmt = $this->pdo->prepare('SELECT * FROM commission_orders WHERE id = :id');
+        $stmt->execute(['id' => $commissionId]);
+        $comm = $stmt->fetch();
+        if ($comm === false) {
+            throw new HttpException(404, 'COMMISSION_NOT_FOUND', 'Commission order not found.');
+        }
+        if ((string) $comm['status'] !== 'open') {
+            throw new HttpException(409, 'COMMISSION_NOT_OPEN', 'Commission order is no longer open.');
+        }
+        if ((string) $comm['buyer_character_id'] === $fulfillerCharId) {
+            throw new HttpException(400, 'SELF_FULFILL', 'Buyer cannot fulfill their own commission.');
+        }
+
+        $itemStmt = $this->pdo->prepare('SELECT * FROM inventory_items WHERE id = :id AND owner_type = :ot AND owner_id = :oid');
+        $itemStmt->execute(['id' => $itemId, 'ot' => 'character', 'oid' => $fulfillerCharId]);
+        $item = $itemStmt->fetch();
+        if ($item === false) {
+            throw new HttpException(404, 'ITEM_NOT_FOUND', 'Item not found in crafter inventory.');
+        }
+        if ($item['reserved_by'] !== null) {
+            throw new HttpException(409, 'ITEM_RESERVED', 'Item is currently reserved.');
+        }
+        if ((string) $item['item_type'] !== (string) $comm['item_type'] && (string) ($item['item_subtype'] ?? '') !== (string) $comm['item_type']) {
+            throw new HttpException(422, 'ITEM_TYPE_MISMATCH', "Commission requires item_type '{$comm['item_type']}'.");
+        }
+        if ((int) $item['quantity'] < (int) $comm['quantity']) {
+            throw new HttpException(422, 'INSUFFICIENT_QUANTITY', 'Item stack quantity does not meet commission requirement.');
+        }
+
+        $itemQuality = strtoupper((string) ($item['quality'] ?? 'COMMON'));
+        $minQuality = strtoupper((string) $comm['min_quality']);
+        $rankItem = $this->gamedata?->qualityRank($itemQuality) ?? 0;
+        $rankMin = $this->gamedata?->qualityRank($minQuality) ?? 0;
+        if ($rankItem < $rankMin) {
+            throw new HttpException(422, 'QUALITY_TOO_LOW', "Commission requires minimum quality {$minQuality}, item is {$itemQuality}.");
+        }
+
+        $reqRune = $comm['required_rune'] !== null ? (string) $comm['required_rune'] : null;
+        if ($reqRune !== null && $reqRune !== '') {
+            $meta = json_decode((string) $item['metadata'], true) ?: [];
+            $itemRunes = is_array($meta['runes'] ?? null) ? array_map('strval', $meta['runes']) : [];
+            $artCheck = $this->pdo->prepare('SELECT 1 FROM artificed_items WHERE item_id = :iid AND rune_id = :rid');
+            $artCheck->execute(['iid' => $itemId, 'rid' => $reqRune]);
+            if (!in_array($reqRune, $itemRunes, true) && $artCheck->fetchColumn() === false) {
+                throw new HttpException(422, 'MISSING_REQUIRED_RUNE', "Commission requires rune '{$reqRune}'.");
+            }
+        }
+
+        $rewardWu = (float) $comm['reward_wu'];
+        $txId = Uuid::v4();
+        $now = gmdate('c');
+
+        $this->pdo->beginTransaction();
+        try {
+            $updComm = $this->pdo->prepare(
+                'UPDATE commission_orders SET status = :st, fulfiller_character_id = :fid, fulfilled_at = :ts WHERE id = :id AND status = :prev'
+            );
+            $updComm->execute(['st' => 'fulfilled', 'fid' => $fulfillerCharId, 'ts' => $now, 'id' => $commissionId, 'prev' => 'open']);
+            if ($updComm->rowCount() === 0) {
+                throw new HttpException(409, 'COMMISSION_NOT_OPEN', 'Commission was already fulfilled.');
+            }
+
+            $updItem = $this->pdo->prepare('UPDATE inventory_items SET owner_id = :bid WHERE id = :iid');
+            $updItem->execute(['bid' => $comm['buyer_character_id'], 'iid' => $itemId]);
+
+            $credit = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu + :amt WHERE id = :cid');
+            $credit->execute(['amt' => $rewardWu, 'cid' => $fulfillerCharId]);
+
+            $insTx = $this->pdo->prepare(
+                'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, metadata_json)
+                 VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :meta)'
+            );
+            $insTx->execute([
+                'id' => $txId,
+                'ft' => 'MARKET',
+                'fid' => 'commission:' . $commissionId,
+                'tt' => 'CHARACTER',
+                'tid' => $fulfillerCharId,
+                'amt' => $rewardWu,
+                'reason' => 'commission_fulfilled',
+                'meta' => json_encode(['commission_id' => $commissionId, 'item_id' => $itemId], JSON_THROW_ON_ERROR),
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $settled = $this->getCommission($commissionId);
+        $this->audit?->record($accountId, $fulfillerCharId, 'commission', $commissionId, 'commission.fulfilled', ['status' => 'open'], $settled);
+
+        return [
+            'commission' => $settled,
+            'transaction_id' => $txId,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function getCommission(string $commissionId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM commission_orders WHERE id = :id');
+        $stmt->execute(['id' => $commissionId]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            throw new HttpException(404, 'COMMISSION_NOT_FOUND', 'Commission order not found.');
+        }
+
+        return $this->formatCommission($row);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function formatCommission(array $row): array
+    {
+        return [
+            'id' => (string) $row['id'],
+            'buyer_character_id' => (string) $row['buyer_character_id'],
+            'fulfiller_character_id' => $row['fulfiller_character_id'] !== null ? (string) $row['fulfiller_character_id'] : null,
+            'item_type' => (string) $row['item_type'],
+            'min_quality' => (string) $row['min_quality'],
+            'required_rune' => $row['required_rune'] !== null ? (string) $row['required_rune'] : null,
+            'quantity' => (int) $row['quantity'],
+            'reward_wu' => round((float) $row['reward_wu'], 6),
+            'status' => (string) $row['status'],
+            'created_at' => $row['created_at'],
+            'fulfilled_at' => $row['fulfilled_at'],
+        ];
+    }
+
+    /**
+     * Verify double-entry conservation invariant across all wu_transactions:
+     * total minted from CONTRACT sources equals net change across CHARACTER + TREASURY + MARKET escrow + GREAT_WORK balances.
+     *
+     * @return array{balanced: bool, minted_wu: float, net_character_wu: float, net_treasury_wu: float, net_escrow_wu: float, net_great_work_wu: float, delta: float}
      */
     public function verifyDoubleEntryInvariant(): array
     {
@@ -458,16 +940,24 @@ final class EconomyService
         $charDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'CHARACTER'")->fetchColumn() ?: 0.0);
         $treasuryCredits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE to_type = 'TREASURY'")->fetchColumn() ?: 0.0);
         $treasuryDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'TREASURY'")->fetchColumn() ?: 0.0);
+        $marketCredits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE to_type = 'MARKET'")->fetchColumn() ?: 0.0);
+        $marketDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'MARKET'")->fetchColumn() ?: 0.0);
+        $gwCredits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE to_type = 'GREAT_WORK'")->fetchColumn() ?: 0.0);
+        $gwDebits = (float) ($this->pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wu_transactions WHERE from_type = 'GREAT_WORK'")->fetchColumn() ?: 0.0);
 
         $netChar = round($charCredits - $charDebits, 6);
         $netTreasury = round($treasuryCredits - $treasuryDebits, 6);
-        $delta = round(($netChar + $netTreasury) - $minted, 6);
+        $netEscrow = round($marketCredits - $marketDebits, 6);
+        $netGw = round($gwCredits - $gwDebits, 6);
+        $delta = round(($netChar + $netTreasury + $netEscrow + $netGw) - $minted, 6);
 
         return [
             'balanced' => abs($delta) < 0.0001,
             'minted_wu' => round($minted, 6),
             'net_character_wu' => $netChar,
             'net_treasury_wu' => $netTreasury,
+            'net_escrow_wu' => $netEscrow,
+            'net_great_work_wu' => $netGw,
             'delta' => $delta,
         ];
     }

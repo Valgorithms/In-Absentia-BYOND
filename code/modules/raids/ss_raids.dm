@@ -152,7 +152,10 @@ var/global/datum/subsystem/ia_raids/SSia_raids = null
 
 	var/turf/spawn_t = locate(12, 22, 1) || locate(12, 20, 1)
 	var/mob/living/ia_demonspawn/D = new(spawn_t, arch, rid)
-	var/effective_wall_dmg = round(D.wall_damage * (1 - ward_mit * D.ward_vulnerability), 1)
+	var/office_mit = Z.office_raid_wall_mitigation()
+	var/armory_mit = Z.armory_raid_mitigation()
+	var/total_wall_mit = clamp(ward_mit * D.ward_vulnerability + office_mit + armory_mit, 0, 0.85)
+	var/effective_wall_dmg = max(1, round(D.wall_damage * (1 - total_wall_mit), 1))
 	var/list/breached = list()
 
 	// Emit raid.warning and raid.started events.
@@ -168,6 +171,8 @@ var/global/datum/subsystem/ia_raids/SSia_raids = null
 		"threat_score" = threat,
 		"effective_threat" = effective_threat,
 		"ward_mitigation" = ward_mit,
+		"armory_mitigation" = armory_mit,
+		"office_mitigation" = office_mit,
 		"archetype" = arch,
 	))
 
@@ -193,6 +198,18 @@ var/global/datum/subsystem/ia_raids/SSia_raids = null
 			ia_event_bridge().emit_event("contract.paused", "raid_pause:[rid]:[ctr.id]", ctr.snapshot())
 
 	var/defense_success = length(breached) == 0 ? TRUE : FALSE
+	var/list/armory_eng = Z.apply_raid_armory_engagement(threat, !defense_success)
+	var/list/overexp = ia_evaluate_frontier_overexpansion(zone_id, !defense_success)
+
+	// Wave C: Surviving breached raids while carrying demon_ichor builds toward secret Cinderborn lineage!
+	if (!defense_success)
+		for (var/mob/living/ia_citizen/cit in repository("characters").all())
+			if (cit.alive && cit.zone_id == zone_id)
+				for (var/obj/item/it in cit.contents)
+					if (it.item_id == "demon_ichor")
+						ia_record_deed(cit, "breached_raids_with_ichor", 1)
+						break
+
 	var/list/loot_out = list()
 	var/prestige = 0
 	var/list/scaling = ia_gamedata().raid_scaling
@@ -206,8 +223,11 @@ var/global/datum/subsystem/ia_raids/SSia_raids = null
 				for (var/list/ld in drops)
 					var/mat_id = ld["material_id"]
 					var/qty = isnum(ld["min_qty"]) ? ld["min_qty"] : 1
+					if (armory_mit >= 0.25)
+						qty += 1
 					S.deposit_material(mat_id, qty)
 					loot_out += list(list("material_id" = mat_id, "quantity" = qty))
+			ia_record_chronicle("raid_defended", "Repelled [arch] Raid", "Ironhaven defenders repelled a [arch] wave (Armory mitigation [round(armory_mit * 100)]%).", zone_id)
 		else
 			var/pen = (islist(scaling) && isnum(scaling["failure_morale_penalty"])) ? scaling["failure_morale_penalty"] : 0.2
 			Z.morale = clamp(Z.morale - pen, 0.2, 1.5)
@@ -225,9 +245,13 @@ var/global/datum/subsystem/ia_raids/SSia_raids = null
 		"threat_score" = threat,
 		"effective_threat" = effective_threat,
 		"ward_mitigation" = ward_mit,
+		"armory_mitigation" = armory_mit,
+		"office_mitigation" = office_mit,
 		"wall_damage" = effective_wall_dmg,
 		"breached_buildings" = breached,
 		"paused_contracts" = paused_ids,
+		"armory_engagement" = armory_eng,
+		"frontier_overexpansion" = overexp,
 		"defense_success" = defense_success ? TRUE : FALSE,
 		"prestige_awarded" = prestige,
 		"loot_drops" = loot_out,

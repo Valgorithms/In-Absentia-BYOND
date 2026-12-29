@@ -16,6 +16,7 @@ final class AccountService
 {
     public const MIN_SKILLPOINTS_PER_CHARACTER = 5;
     public const BASE_PRESTIGE_PER_SKILLPOINT = 10;
+    public const MIN_WU_FOR_RETIREMENT_REWARD = 120.0;
 
     public function __construct(
         private readonly PDO $pdo,
@@ -509,6 +510,16 @@ final class AccountService
             ? $this->resolveZoneId($input['starting_zone'])
             : $this->defaultZoneId();
 
+        $attunedEchoId = null;
+        if (!empty($input['attuned_echo_id']) && is_string($input['attuned_echo_id'])) {
+            $echoStmt = $this->pdo->prepare('SELECT id FROM soul_echoes WHERE id = :eid AND account_id = :aid');
+            $echoStmt->execute(['eid' => $input['attuned_echo_id'], 'aid' => $accountId]);
+            if ($echoStmt->fetchColumn() === false) {
+                throw new HttpException(404, 'SOUL_ECHO_NOT_FOUND', 'Attuned Soul Echo not found for this account.');
+            }
+            $attunedEchoId = $input['attuned_echo_id'];
+        }
+
         $maxStamina = (float) ($speciesDef['base_stamina_pool'] ?? 100);
         $regenRate = round(0.5 * (float) ($speciesDef['stamina_regen_multiplier'] ?? 1.0), 4);
         $characterId = Uuid::v4();
@@ -525,9 +536,9 @@ final class AccountService
             $insChar = $this->pdo->prepare(
                 'INSERT INTO characters
                  (id, account_id, name, species, status, str, dex, con, int_, wis, cha,
-                  current_stamina, max_stamina, stamina_regen_rate, wallet_wu, zone_id, skillpoints_invested)
+                  current_stamina, max_stamina, stamina_regen_rate, wallet_wu, wu_earned_total, zone_id, skillpoints_invested, attuned_echo_id, life_stage)
                  VALUES (:id, :aid, :name, :species, :status, :str, :dex, :con, :int_, :wis, :cha,
-                  :cur_stam, :max_stam, :regen, 0, :zone_id, :sp_inv)'
+                  :cur_stam, :max_stam, :regen, 0, 0, :zone_id, :sp_inv, :echo_id, :life_stage)'
             );
             $insChar->execute([
                 'id' => $characterId,
@@ -546,6 +557,8 @@ final class AccountService
                 'regen' => $regenRate,
                 'zone_id' => $zoneId,
                 'sp_inv' => $totalSpCost,
+                'echo_id' => $attunedEchoId,
+                'life_stage' => 'YOUTH',
             ]);
 
             $starterKnowledge = is_array($speciesDef['starter_knowledge'] ?? null) ? $speciesDef['starter_knowledge'] : [];
@@ -607,6 +620,7 @@ final class AccountService
 
         $accountId = (string) $char['account_id'];
         $investedSp = (int) $char['skillpoints_invested'];
+        $wuEarned = (float) ($char['wu_earned_total'] ?? 0.0);
 
         $expStmt = $this->pdo->prepare('SELECT SUM(level) FROM character_expertise WHERE character_id = :cid');
         $expStmt->execute(['cid' => $characterId]);
@@ -616,12 +630,20 @@ final class AccountService
         $knowStmt->execute(['cid' => $characterId]);
         $knownIds = array_map(static fn (array $r): string => (string) $r['knowledge_id'], $knowStmt->fetchAll());
 
-        // Bonus legacy Skillpoints: 1 SP per 25 expertise + 1 SP per non-starter knowledge (minimum 2 SP on life completion)
-        $expertiseSp = (int) floor($totalExpertise / 25.0);
-        $knowledgeSp = max(0, count($knownIds) - 3);
-        $earnedSp = max(2, $expertiseSp + $knowledgeSp);
-        // Voluntary retirement preserves 100% of refunded SP + full prestige; death gives slightly reduced prestige unless Chalice stable
-        $prestigeEarned = ($earnedSp * self::BASE_PRESTIGE_PER_SKILLPOINT) + (int) floor($totalExpertise);
+        // Anti-exploit gate: require >= 120 lifetime WU earned before retirement grants prestige/bonus SP.
+        // 0-work / low-work retirement refunds invested SP only (0 prestige, 0 bonus SP).
+        $prestigeEarned = 0;
+        $earnedSp = 0;
+        if ($wuEarned >= self::MIN_WU_FOR_RETIREMENT_REWARD) {
+            $nonStarterKnowledge = max(0, count($knownIds) - 3);
+            $prestigeEarned = (int) floor($wuEarned / 4.0) + (int) floor($totalExpertise) + ($nonStarterKnowledge * 15);
+
+            $accountRow = $this->getAccount($accountId);
+            $spBefore = $this->getSkillpoints($accountId);
+            $newLifetimePrestige = (int) $accountRow['prestige'] + $prestigeEarned;
+            $targetLifetimeSp = (int) floor(sqrt($newLifetimePrestige / 25.0));
+            $earnedSp = max(0, $targetLifetimeSp - (int) $spBefore['lifetime_earned']);
+        }
 
         $now = gmdate('c');
         $this->pdo->beginTransaction();
@@ -666,12 +688,34 @@ final class AccountService
         return [
             'character_id' => $characterId,
             'status' => $mode,
+            'wu_earned_total' => round($wuEarned, 6),
             'skillpoints_refunded' => $investedSp,
             'skillpoints_earned' => $earnedSp,
             'prestige_earned' => $prestigeEarned,
             'knowledge_archived' => $knownIds,
             'skillpoints' => $this->getSkillpoints($accountId),
         ];
+    }
+
+    /**
+     * Unlock a deed-based or secret species for an account (idempotent).
+     *
+     * @return array<string, mixed>
+     */
+    public function unlockSpecies(string $accountId, string $speciesId): array
+    {
+        $account = $this->getAccount($accountId);
+        $unlocked = $account['unlocked_species'];
+        if (!in_array($speciesId, $unlocked, true)) {
+            $unlocked[] = $speciesId;
+            $upd = $this->pdo->prepare('UPDATE accounts SET unlocked_species = :sp WHERE id = :aid');
+            $upd->execute([
+                'sp' => json_encode(array_values($unlocked), JSON_THROW_ON_ERROR),
+                'aid' => $accountId,
+            ]);
+        }
+
+        return $this->getAccount($accountId);
     }
 
     /**
@@ -1279,8 +1323,11 @@ final class AccountService
                 'regen_rate' => (float) $row['stamina_regen_rate'],
             ],
             'wallet_wu' => round((float) $row['wallet_wu'], 6),
+            'wu_earned_total' => round((float) ($row['wu_earned_total'] ?? 0.0), 6),
             'zone_id' => $row['zone_id'] !== null ? (string) $row['zone_id'] : null,
             'skillpoints_invested' => (int) $row['skillpoints_invested'],
+            'attuned_echo_id' => isset($row['attuned_echo_id']) && $row['attuned_echo_id'] !== null ? (string) $row['attuned_echo_id'] : null,
+            'life_stage' => (string) ($row['life_stage'] ?? 'YOUTH'),
             'created_at' => $row['created_at'],
         ];
     }

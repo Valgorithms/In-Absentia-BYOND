@@ -14,12 +14,16 @@ final class GovernanceService
 {
     public const MIN_TAX_RATE = 0.0;
     public const MAX_TAX_RATE = 0.25;
+    public const MIN_VOTER_CIVIC_WU = 10.0;
+    public const MIN_CANDIDATE_CIVIC_WU = 25.0;
+    public const MIN_CANDIDATE_PRESTIGE = 40;
 
     public function __construct(
         private readonly PDO $pdo,
         private readonly AccountService $accounts,
         private readonly WebSocketHub $wsHub,
         private readonly ?TopicClient $topicClient = null,
+        private readonly ?AuditService $audit = null,
     ) {
     }
 
@@ -94,6 +98,14 @@ final class GovernanceService
         if ((string) $voter['status'] !== 'alive') {
             throw new HttpException(422, 'CHARACTER_NOT_ALIVE', 'Only living characters may vote.');
         }
+        $voterWu = (float) ($voter['wu_earned_total'] ?? 0.0);
+        if ($voterWu < self::MIN_VOTER_CIVIC_WU) {
+            throw new HttpException(
+                422,
+                'INSUFFICIENT_CIVIC_WU',
+                sprintf('Voting requires at least %.1f earned civic WU (character has %.2f WU).', self::MIN_VOTER_CIVIC_WU, $voterWu)
+            );
+        }
 
         $stmt = $this->pdo->prepare('SELECT * FROM elections WHERE id = :id');
         $stmt->execute(['id' => $electionId]);
@@ -150,6 +162,385 @@ final class GovernanceService
             'voter_character_id' => $voterCharacterId,
             'candidate_character_id' => $candidateCharacterId,
             'tally' => $tally,
+        ];
+    }
+
+    /**
+     * Nominate a living character as candidate in an open election (enforces min_prestige & min_civic_wu).
+     *
+     * @return array<string, mixed>
+     */
+    public function nominateCandidate(string $accountId, string $electionId, string $characterId): array
+    {
+        $char = $this->accounts->assertCharacterOwnedBy($characterId, $accountId);
+        if ((string) $char['status'] !== 'alive') {
+            throw new HttpException(422, 'CHARACTER_NOT_ALIVE', 'Only living characters may stand for office.');
+        }
+
+        $account = $this->accounts->getAccount($accountId);
+        if ((int) $account['prestige'] < self::MIN_CANDIDATE_PRESTIGE) {
+            throw new HttpException(
+                422,
+                'INSUFFICIENT_PRESTIGE',
+                sprintf('Standing for office requires at least %d account prestige.', self::MIN_CANDIDATE_PRESTIGE)
+            );
+        }
+        $earnedWu = (float) ($char['wu_earned_total'] ?? 0.0);
+        if ($earnedWu < self::MIN_CANDIDATE_CIVIC_WU) {
+            throw new HttpException(
+                422,
+                'INSUFFICIENT_CIVIC_WU',
+                sprintf('Standing for office requires at least %.1f earned civic WU.', self::MIN_CANDIDATE_CIVIC_WU)
+            );
+        }
+
+        $stmt = $this->pdo->prepare('SELECT * FROM elections WHERE id = :id');
+        $stmt->execute(['id' => $electionId]);
+        $election = $stmt->fetch();
+        if ($election === false) {
+            throw new HttpException(404, 'ELECTION_NOT_FOUND', 'Election not found.');
+        }
+        if ((string) $election['status'] !== 'open') {
+            throw new HttpException(409, 'ELECTION_NOT_OPEN', 'Nominations are closed for this election.');
+        }
+
+        $candidates = json_decode((string) $election['candidates_json'], true) ?: [];
+        if (!in_array($characterId, $candidates, true)) {
+            $candidates[] = $characterId;
+            $this->pdo->beginTransaction();
+            try {
+                $ins = $this->pdo->prepare(
+                    'INSERT OR IGNORE INTO election_candidates (election_id, character_id) VALUES (:eid, :cid)'
+                );
+                // Portable check so Postgres works cleanly too
+                $chk = $this->pdo->prepare('SELECT 1 FROM election_candidates WHERE election_id = :eid AND character_id = :cid');
+                $chk->execute(['eid' => $electionId, 'cid' => $characterId]);
+                if ($chk->fetchColumn() === false) {
+                    $ins2 = $this->pdo->prepare('INSERT INTO election_candidates (election_id, character_id) VALUES (:eid, :cid)');
+                    $ins2->execute(['eid' => $electionId, 'cid' => $characterId]);
+                }
+
+                $upd = $this->pdo->prepare('UPDATE elections SET candidates_json = :cj WHERE id = :eid');
+                $upd->execute(['cj' => json_encode($candidates, JSON_THROW_ON_ERROR), 'eid' => $electionId]);
+                $this->pdo->commit();
+            } catch (\Throwable $e) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                throw $e;
+            }
+        }
+
+        return [
+            'election_id' => $electionId,
+            'candidate_character_id' => $characterId,
+            'candidates' => $candidates,
+        ];
+    }
+
+    /**
+     * Close an open election, install the winner into governance_offices, sync active office buffs to BYOND,
+     * and record the milestone in the Living Chronicle.
+     *
+     * @return array<string, mixed>
+     */
+    public function closeElection(string $electionId, ?DiscoveryAndNationService $nation = null): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM elections WHERE id = :id');
+        $stmt->execute(['id' => $electionId]);
+        $election = $stmt->fetch();
+        if ($election === false) {
+            throw new HttpException(404, 'ELECTION_NOT_FOUND', 'Election not found.');
+        }
+        if ((string) $election['status'] !== 'open') {
+            throw new HttpException(409, 'ELECTION_ALREADY_CLOSED', 'Election is already closed.');
+        }
+
+        $tally = $this->tallyElection($electionId);
+        arsort($tally);
+        $winnerId = $tally !== [] ? (string) array_key_first($tally) : null;
+        $now = gmdate('c');
+        $termEnd = gmdate('c', time() + 14 * 86400);
+
+        $zoneStmt = $this->pdo->prepare('SELECT id, slug FROM zones WHERE id = :zid');
+        $zoneStmt->execute(['zid' => $election['zone_id']]);
+        $zoneRow = $zoneStmt->fetch();
+        $zoneSlug = is_array($zoneRow) ? (string) $zoneRow['slug'] : 'ironhaven';
+
+        $this->pdo->beginTransaction();
+        try {
+            $updEl = $this->pdo->prepare('UPDATE elections SET status = :st, results_json = :res, voting_end = :ve WHERE id = :eid');
+            $updEl->execute([
+                'st' => 'closed',
+                'res' => json_encode($tally, JSON_THROW_ON_ERROR),
+                've' => $now,
+                'eid' => $electionId,
+            ]);
+
+            if ($winnerId !== null) {
+                $updOff = $this->pdo->prepare(
+                    'UPDATE governance_offices SET holder_id = :hid, term_start = :ts, term_end = :te WHERE id = :oid'
+                );
+                $updOff->execute([
+                    'hid' => $winnerId,
+                    'ts' => $now,
+                    'te' => $termEnd,
+                    'oid' => $election['office_id'],
+                ]);
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $offices = $this->listOffices((string) $election['zone_id']);
+        $byondSync = null;
+        if ($this->topicClient !== null) {
+            try {
+                $byondSync = $this->topicClient->officeBuffsSync($zoneSlug, $offices, $winnerId ?? 'system');
+            } catch (\Throwable $e) {
+                $byondSync = ['synced' => false, 'detail' => $e->getMessage()];
+            }
+        }
+
+        if ($winnerId !== null && $nation !== null) {
+            $nation->recordChronicle(
+                (string) $election['zone_id'],
+                'election_won',
+                'Civic Election Concluded',
+                "Character {$winnerId} won election {$electionId} with {$tally[$winnerId]} vote(s) and assumed civic office.",
+                $winnerId,
+                ['election_id' => $electionId, 'office_id' => $election['office_id'], 'tally' => $tally]
+            );
+        }
+
+        return [
+            'election_id' => $electionId,
+            'status' => 'closed',
+            'winner_character_id' => $winnerId,
+            'tally' => $tally,
+            'byond_sync' => $byondSync,
+        ];
+    }
+
+    // -------------------------------------------------------------------------
+    // Treasury Spending Bounties (Wave A)
+    // -------------------------------------------------------------------------
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listBounties(?string $zoneId = null, ?string $status = 'open'): array
+    {
+        $sql = 'SELECT * FROM treasury_bounties WHERE 1=1';
+        $params = [];
+        if ($zoneId !== null && $zoneId !== '') {
+            $zStmt = $this->pdo->prepare('SELECT id FROM zones WHERE id = :v OR slug = :v2 LIMIT 1');
+            $zStmt->execute(['v' => $zoneId, 'v2' => $zoneId]);
+            $resolved = $zStmt->fetchColumn();
+            $sql .= ' AND zone_id = :zid';
+            $params['zid'] = is_string($resolved) ? $resolved : $zoneId;
+        }
+        if ($status !== null && $status !== '') {
+            $sql .= ' AND status = :st';
+            $params['st'] = $status;
+        }
+        $sql .= ' ORDER BY created_at DESC';
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $out[] = $this->formatBounty($row);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function createBounty(string $accountId, array $input): array
+    {
+        $charId = (string) ($input['character_id'] ?? '');
+        $title = trim((string) ($input['title'] ?? ''));
+        $rewardWu = round((float) ($input['reward_wu'] ?? 0.0), 6);
+        if ($charId === '' || $title === '' || $rewardWu <= 0.0) {
+            throw new HttpException(400, 'INVALID_BOUNTY', 'character_id, title, and positive reward_wu are required.');
+        }
+        $this->accounts->assertCharacterOwnedBy($charId, $accountId);
+
+        $zoneRef = (string) ($input['zone_id'] ?? 'ironhaven');
+        $zStmt = $this->pdo->prepare('SELECT id, treasury_wu FROM zones WHERE id = :v OR slug = :v2 LIMIT 1');
+        $zStmt->execute(['v' => $zoneRef, 'v2' => $zoneRef]);
+        $zone = $zStmt->fetch();
+        if ($zone === false) {
+            throw new HttpException(404, 'ZONE_NOT_FOUND', "Zone not found: {$zoneRef}");
+        }
+        $zoneId = (string) $zone['id'];
+
+        $offStmt = $this->pdo->prepare('SELECT id FROM governance_offices WHERE zone_id = :zid AND holder_id = :cid LIMIT 1');
+        $offStmt->execute(['zid' => $zoneId, 'cid' => $charId]);
+        if ($offStmt->fetchColumn() === false) {
+            throw new HttpException(403, 'NOT_OFFICE_HOLDER', 'Only an active civic office holder may post Treasury bounties.');
+        }
+        if ((float) $zone['treasury_wu'] < $rewardWu) {
+            throw new HttpException(422, 'INSUFFICIENT_TREASURY', 'Civic treasury lacks sufficient WU for this bounty.');
+        }
+
+        $bountyId = Uuid::v4();
+        $ins = $this->pdo->prepare(
+            'INSERT INTO treasury_bounties (id, zone_id, created_by, title, description, reward_wu, target_contract_type, target_item_type, required_quantity, status)
+             VALUES (:id, :zid, :by, :title, :desc, :rw, :tct, :tit, :qty, :st)'
+        );
+        $ins->execute([
+            'id' => $bountyId,
+            'zid' => $zoneId,
+            'by' => $charId,
+            'title' => substr($title, 0, 120),
+            'desc' => substr((string) ($input['description'] ?? ''), 0, 500),
+            'rw' => $rewardWu,
+            'tct' => isset($input['target_contract_type']) ? (string) $input['target_contract_type'] : null,
+            'tit' => isset($input['target_item_type']) ? (string) $input['target_item_type'] : null,
+            'qty' => max(1, (int) ($input['required_quantity'] ?? 1)),
+            'st' => 'open',
+        ]);
+
+        $bounty = $this->getBounty($bountyId);
+        $this->audit?->record($accountId, $charId, 'bounty', $bountyId, 'bounty.created', null, $bounty);
+        $this->wsHub->publish('zone:' . $zoneId, 'governance.bounty_posted', $bounty);
+
+        return $bounty;
+    }
+
+    /**
+     * Claim an open Treasury bounty: ACID debit from zones.treasury_wu, credit to claimant wallet_wu,
+     * and immutable wu_transactions record.
+     *
+     * @param array<string, mixed> $evidence
+     * @return array<string, mixed>
+     */
+    public function claimBounty(string $accountId, string $bountyId, string $claimantCharId, array $evidence = []): array
+    {
+        $this->accounts->assertCharacterOwnedBy($claimantCharId, $accountId);
+        $bStmt = $this->pdo->prepare('SELECT * FROM treasury_bounties WHERE id = :id');
+        $bStmt->execute(['id' => $bountyId]);
+        $bounty = $bStmt->fetch();
+        if ($bounty === false) {
+            throw new HttpException(404, 'BOUNTY_NOT_FOUND', 'Treasury bounty not found.');
+        }
+        if ((string) $bounty['status'] !== 'open') {
+            throw new HttpException(409, 'BOUNTY_NOT_OPEN', 'Treasury bounty is already claimed or closed.');
+        }
+
+        $rewardWu = (float) $bounty['reward_wu'];
+        $zoneId = (string) $bounty['zone_id'];
+        $txId = Uuid::v4();
+        $claimId = Uuid::v4();
+        $now = gmdate('c');
+
+        $this->pdo->beginTransaction();
+        try {
+            $updB = $this->pdo->prepare('UPDATE treasury_bounties SET status = :st, closed_at = :ts WHERE id = :id AND status = :prev');
+            $updB->execute(['st' => 'claimed', 'ts' => $now, 'id' => $bountyId, 'prev' => 'open']);
+            if ($updB->rowCount() === 0) {
+                throw new HttpException(409, 'BOUNTY_NOT_OPEN', 'Treasury bounty was already claimed.');
+            }
+
+            $debit = $this->pdo->prepare(
+                'UPDATE zones SET treasury_wu = treasury_wu - :amt, updated_at = :ua WHERE id = :zid AND treasury_wu >= :amt2'
+            );
+            $debit->execute(['amt' => $rewardWu, 'ua' => $now, 'zid' => $zoneId, 'amt2' => $rewardWu]);
+            if ($debit->rowCount() === 0) {
+                throw new HttpException(422, 'INSUFFICIENT_TREASURY', 'Civic treasury lacks sufficient WU to pay bounty.');
+            }
+
+            $credit = $this->pdo->prepare('UPDATE characters SET wallet_wu = wallet_wu + :amt WHERE id = :cid');
+            $credit->execute(['amt' => $rewardWu, 'cid' => $claimantCharId]);
+
+            $insTx = $this->pdo->prepare(
+                'INSERT INTO wu_transactions (id, from_type, from_id, to_type, to_id, amount, reason, metadata_json)
+                 VALUES (:id, :ft, :fid, :tt, :tid, :amt, :reason, :meta)'
+            );
+            $insTx->execute([
+                'id' => $txId,
+                'ft' => 'TREASURY',
+                'fid' => $zoneId,
+                'tt' => 'CHARACTER',
+                'tid' => $claimantCharId,
+                'amt' => $rewardWu,
+                'reason' => 'civic_bounty_payout',
+                'meta' => json_encode(['bounty_id' => $bountyId, 'title' => $bounty['title']], JSON_THROW_ON_ERROR),
+            ]);
+
+            $insClaim = $this->pdo->prepare(
+                'INSERT INTO bounty_claims (id, bounty_id, character_id, amount_wu, transaction_id, evidence_json)
+                 VALUES (:id, :bid, :cid, :amt, :txid, :ev)'
+            );
+            $insClaim->execute([
+                'id' => $claimId,
+                'bid' => $bountyId,
+                'cid' => $claimantCharId,
+                'amt' => $rewardWu,
+                'txid' => $txId,
+                'ev' => json_encode($evidence, JSON_THROW_ON_ERROR),
+            ]);
+
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $settled = $this->getBounty($bountyId);
+        $this->audit?->record($accountId, $claimantCharId, 'bounty', $bountyId, 'bounty.claimed', ['status' => 'open'], $settled);
+
+        return [
+            'claim_id' => $claimId,
+            'bounty' => $settled,
+            'amount_wu' => $rewardWu,
+            'transaction_id' => $txId,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function getBounty(string $bountyId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM treasury_bounties WHERE id = :id');
+        $stmt->execute(['id' => $bountyId]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            throw new HttpException(404, 'BOUNTY_NOT_FOUND', 'Treasury bounty not found.');
+        }
+
+        return $this->formatBounty($row);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function formatBounty(array $row): array
+    {
+        return [
+            'id' => (string) $row['id'],
+            'zone_id' => (string) $row['zone_id'],
+            'created_by' => (string) $row['created_by'],
+            'title' => (string) $row['title'],
+            'description' => (string) $row['description'],
+            'reward_wu' => round((float) $row['reward_wu'], 6),
+            'target_contract_type' => $row['target_contract_type'] !== null ? (string) $row['target_contract_type'] : null,
+            'target_item_type' => $row['target_item_type'] !== null ? (string) $row['target_item_type'] : null,
+            'required_quantity' => (int) $row['required_quantity'],
+            'status' => (string) $row['status'],
+            'created_at' => $row['created_at'],
+            'closed_at' => $row['closed_at'],
         ];
     }
 

@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "great_works": {
+    "great_library": {
+      "id": "great_library",
+      "name": "The Great Library of Ironhaven",
+      "stages": 3,
+      "treasury_wu_cost": 500,
+      "effort_required": 1200,
+      "materials": {
+        "stone_block": 40,
+        "oak": 30,
+        "copper": 16,
+        "mana_crystal": 8
+      },
+      "national_bonus": {
+        "research_drop_mult": 1.2,
+        "mentorship_effort_mult": 0.85
+      },
+      "era_unlock": "era_of_scholarship",
+      "description": "Monumental vaulted archive preserving every settlement discovery, accelerating all research and mentorship nationwide."
+    },
+    "mithril_conduit_network": {
+      "id": "mithril_conduit_network",
+      "name": "Mithril Conduit Network",
+      "stages": 4,
+      "treasury_wu_cost": 800,
+      "effort_required": 1800,
+      "materials": {
+        "mithril_ingot": 16,
+        "copper": 30,
+        "stone_block": 35,
+        "mana_crystal": 12
+      },
+      "national_bonus": {
+        "chalice_decay_mult": 0.75,
+        "ward_radius_bonus": 6
+      },
+      "era_unlock": "era_of_conduits",
+      "description": "Subterranean mithril-and-copper ley grid distributing Town Hall Chalice wards across entire frontier rings."
+    },
+    "sky_spire_observatory": {
+      "id": "sky_spire_observatory",
+      "name": "Sky-Spire Observatory",
+      "stages": 3,
+      "treasury_wu_cost": 650,
+      "effort_required": 1500,
+      "materials": {
+        "stone_block": 30,
+        "copper": 24,
+        "astral_shard": 6,
+        "mana_crystal": 10
+      },
+      "national_bonus": {
+        "raid_warning_lead_bonus_sec": 600,
+        "anomaly_detection_bonus": 0.35
+      },
+      "era_unlock": "era_of_horizons",
+      "description": "High-storey brass observatory tracking incoming Demonspawn raids, Mana Storms, and fleeting Miasma anomalies."
+    },
+    "grand_exchange": {
+      "id": "grand_exchange",
+      "name": "The Grand Exchange",
+      "stages": 3,
+      "treasury_wu_cost": 600,
+      "effort_required": 1400,
+      "materials": {
+        "stone_block": 36,
+        "oak": 28,
+        "iron_ingot": 20,
+        "copper": 12
+      },
+      "national_bonus": {
+        "market_escrow_fee_mult": 0.5,
+        "region_transfer_effort_mult": 0.75
+      },
+      "era_unlock": "era_of_commerce",
+      "description": "Central caravan clearinghouse uniting regional markets and speeding multi-region trade logistics."
+    },
+    "eternal_hearth": {
+      "id": "eternal_hearth",
+      "name": "The Eternal Hearth",
+      "stages": 4,
+      "treasury_wu_cost": 750,
+      "effort_required": 1600,
+      "materials": {
+        "stone_block": 40,
+        "iron_ingot": 24,
+        "mana_crystal": 14,
+        "arcane_essence": 10
+      },
+      "national_bonus": {
+        "stamina_regen_mult": 1.2,
+        "resurrection_stability_bonus": 0.15
+      },
+      "era_unlock": "era_of_renewal",
+      "description": "Ever-burning civic braziers radiating warmth across every cottage and fortifying the Guild Mage reincarnation flame."
+    }
+  }
+}

@@ -57,11 +57,15 @@ var/global/ia_contract_serial = 0
 	var/datum/lazy_ref/artifice_item_ref = null
 	var/list/reserved_item_refs = null
 
-	// Phase 2-6 specialized contract fields
+	// Phase 2-6 & Wave A-D specialized contract fields
 	var/target_apprentice_id = null
 	var/target_region = "ashen_frontier"
 	var/artifice_rune_id = null
 	var/artifice_mana_allocation = 0
+	var/target_ruin_id = null
+	var/target_great_work_id = null
+	var/target_transmog_species = null
+	var/target_build_type = null
 
 	// Multi-contributor state: char_id -> assoc list
 	var/list/contributors = null
@@ -146,11 +150,70 @@ var/global/ia_contract_serial = 0
 		artifice_rune_id = spec["rune_id"]
 	if (isnum(spec["mana_allocation"]) && spec["mana_allocation"] > 0)
 		artifice_mana_allocation = spec["mana_allocation"]
+	if (istext(spec["ruin_id"]) && length(spec["ruin_id"]))
+		target_ruin_id = spec["ruin_id"]
+	if (istext(spec["great_work_id"]) && length(spec["great_work_id"]))
+		target_great_work_id = spec["great_work_id"]
+	if (istext(spec["target_species"]) && length(spec["target_species"]))
+		target_transmog_species = spec["target_species"]
 
 	var/datum/ia_gamedata/GD = ia_gamedata()
 	var/list/rec = knowledge_variant ? GD.recipe(knowledge_variant) : null
 
-	if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
+	if (contract_type == IA_CONTRACT_EXCAVATE_RUIN)
+		var/rid = target_ruin_id || target_knowledge
+		target_ruin_id = rid
+		target_knowledge = rid
+		var/list/r_def = GD.ruin_def(rid)
+		discipline = "masonry"
+		commitment_category = IA_COMMIT_PHYSICAL
+		if (!spec["contribution_mode"])
+			contribution_mode = IA_CONTRIB_OPEN
+		base_effort = (islist(r_def) && isnum(r_def["effort_required"])) ? r_def["effort_required"] : 120
+		base_drain = 1.1
+		relevant_stat = IA_STAT_STR
+		reference_value = 10
+		difficulty = 25
+		stat_mins = list(IA_STAT_STR = 6, IA_STAT_CON = 6)
+		materials_required = list()
+		infrastructure_reqs = list()
+	else if (contract_type == IA_CONTRACT_GREAT_WORK)
+		var/gwid = target_great_work_id || target_knowledge
+		target_great_work_id = gwid
+		target_knowledge = gwid
+		var/list/gw_def = GD.great_work_def(gwid)
+		discipline = "masonry"
+		commitment_category = IA_COMMIT_CIVIC
+		contribution_mode = IA_CONTRIB_OPEN
+		base_effort = isnum(spec["effort"]) && spec["effort"] > 0 ? spec["effort"] : (islist(gw_def) ? max(50, round((gw_def["effort_required"] || 300) / max(1, gw_def["stages"] || 3))) : 100)
+		base_drain = 1.2
+		relevant_stat = IA_STAT_STR
+		reference_value = 10
+		difficulty = 30
+		stat_mins = list(IA_STAT_STR = 6, IA_STAT_CON = 6)
+		materials_required = list()
+		infrastructure_reqs = list(
+			list("type" = "building", "building_type" = "town_hall", "condition" = "functional"),
+		)
+	else if (contract_type == IA_CONTRACT_TRANSMOGRIFY)
+		var/sp_id = target_transmog_species || target_knowledge
+		target_transmog_species = sp_id
+		target_knowledge = sp_id
+		var/list/rit = GD.transmog_ritual(sp_id)
+		discipline = "arcanism"
+		commitment_category = IA_COMMIT_MENTAL
+		contribution_mode = IA_CONTRIB_OWNER_ONLY
+		base_effort = (islist(rit) && isnum(rit["effort_required"])) ? rit["effort_required"] : 100
+		base_drain = 1.2
+		relevant_stat = IA_STAT_CON
+		reference_value = 10
+		difficulty = 35
+		stat_mins = list(IA_STAT_CON = 7, IA_STAT_WIS = 7)
+		materials_required = (islist(rit) && islist(rit["reagents"])) ? rit["reagents"].Copy() : list()
+		infrastructure_reqs = list(
+			list("type" = "building", "building_type" = "guild_sanctum", "condition" = "functional"),
+		)
+	else if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
 		var/list/t_rec = GD.recipe("teach_knowledge:mentor")
 		discipline = "civic"
 		commitment_category = IA_COMMIT_MENTAL
@@ -330,8 +393,16 @@ var/global/ia_contract_serial = 0
 
 	// 1. Binary Knowledge gate (creation only; contributors skip this check).
 	if ((contract_type in list(IA_CONTRACT_CRAFT, IA_CONTRACT_RECLAIM_TERRITORY, IA_CONTRACT_BUILD)) && knowledge_variant)
-		if (!owner.knows(knowledge_variant))
-			return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Character lacks Knowledge for [knowledge_variant].")
+		var/list/r_chk = ia_gamedata().recipe(knowledge_variant)
+		if (!islist(r_chk) || !r_chk["starter_knowledge"])
+			if (!owner.knows(knowledge_variant))
+				return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Character lacks Knowledge for [knowledge_variant].")
+	if (contract_type == IA_CONTRACT_EXCAVATE_RUIN && (!target_ruin_id || !ia_gamedata().ruin_def(target_ruin_id)))
+		return list("ok" = FALSE, "code" = "UNKNOWN_RUIN", "detail" = "Unknown ruin [target_ruin_id].")
+	if (contract_type == IA_CONTRACT_GREAT_WORK && (!target_great_work_id || !ia_gamedata().great_work_def(target_great_work_id)))
+		return list("ok" = FALSE, "code" = "UNKNOWN_GREAT_WORK", "detail" = "Unknown Great Work [target_great_work_id].")
+	if (contract_type == IA_CONTRACT_TRANSMOGRIFY && (!target_transmog_species || !ia_gamedata().transmog_ritual(target_transmog_species)))
+		return list("ok" = FALSE, "code" = "UNKNOWN_RITUAL", "detail" = "Unknown transmogrification target [target_transmog_species].")
 	if (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE)
 		if (!target_knowledge || !owner.knows(target_knowledge))
 			return list("ok" = FALSE, "code" = "KNOWLEDGE_REQUIRED", "detail" = "Mentor lacks Knowledge for [target_knowledge].")
@@ -743,7 +814,11 @@ var/global/ia_contract_serial = 0
 			continue
 
 		C.current_stamina = max(0, round(C.current_stamina - actual_drain, 0.01))
-		var/efficiency = max(0.25, C.effective_stat(relevant_stat) / max(1, reference_value)) * (1 + C.buff_efficiency_bonus(discipline))
+		var/datum/ia_zone/Z_tick = get_zone()
+		var/office_eff = Z_tick ? Z_tick.office_efficiency_bonus(discipline) : 0
+		var/equip_eff = C.equipped_efficiency_bonus()
+		var/elder_eff = (contract_type == IA_CONTRACT_TEACH_KNOWLEDGE) ? (C.elder_mental_multiplier() - 1.0) : 0
+		var/efficiency = max(0.25, C.effective_stat(relevant_stat) / max(1, reference_value)) * (1 + C.buff_efficiency_bonus(discipline) + office_eff + equip_eff + elder_eff)
 		var/effort_gain = actual_drain * efficiency
 		effort_invested = min(effort_required, round(effort_invested + effort_gain, 0.01))
 		row["effort_invested"] = round(row["effort_invested"] + effort_gain, 0.01)
@@ -839,22 +914,32 @@ var/global/ia_contract_serial = 0
 		rank = 1
 	return GD.quality_name(min(rank, ceiling_rank))
 
-/// Distributes WU (active_seconds / 60) with civic tax split and emits signed wu.mint receipts.
+/// Distributes WU (active_seconds / 60) with Wave A WU mint cap (1.5x reference time) and civic tax split.
 /datum/ia_contract/proc/distribute_wu()
 	var/datum/ia_zone/Z = get_zone()
 	var/tax = Z ? clamp(Z.tax_rate, 0, 0.25) : 0.05
+	// Wave A anti-exploit cap: total WU minted by a contract cannot exceed 1.5 * (base_effort / base_drain / 60).
+	var/ref_wu_cap = max(0.05, round(IA_WU_CAP_MULTIPLIER * (max(1, base_effort) / max(0.1, base_drain) / 60), 0.001))
+	var/raw_total_wu = 0
+	for (var/cid_s in contributors)
+		var/list/row_s = contributors[cid_s]
+		raw_total_wu += max(0, (row_s["active_seconds"] || 0) / 60)
+	var/cap_scale = (raw_total_wu > ref_wu_cap && raw_total_wu > 0) ? (ref_wu_cap / raw_total_wu) : 1.0
+
 	var/list/wu_report = list()
 	for (var/cid in contributors)
 		var/list/row = contributors[cid]
 		var/secs = row["active_seconds"] || 0
 		if (secs <= 0)
 			continue
-		var/wu_gross = round(secs / 60, 0.001)
+		var/wu_gross = round((secs / 60) * cap_scale, 0.001)
 		var/civic_share = round(wu_gross * tax, 0.001)
 		var/char_share = round(wu_gross - civic_share, 0.001)
 		var/mob/living/ia_citizen/C = ia_citizen_get(cid)
 		if (C)
 			C.wu_earned_total = round(C.wu_earned_total + char_share, 0.001)
+			if (contract_type == IA_CONTRACT_CHANNEL_CHALICE)
+				ia_record_deed(C, "chalice_wu_channeled", wu_gross)
 		if (Z)
 			Z.civic_treasury_wu = round(Z.civic_treasury_wu + civic_share, 0.001)
 		var/list/mint_payload = list(
@@ -864,6 +949,7 @@ var/global/ia_contract_serial = 0
 			"active_seconds" = secs,
 			"gross_wu" = wu_gross,
 			"wu_gross" = wu_gross,
+			"wu_cap_applied" = cap_scale < 1.0 ? TRUE : FALSE,
 			"wu_character" = char_share,
 			"wu_civic_tax" = civic_share,
 			"tax_rate" = tax,
@@ -916,10 +1002,15 @@ var/global/ia_contract_serial = 0
 		var/out_qty = (isnum(out_def["quantity"]) ? out_def["quantity"] : 1) * quantity
 		var/atom/movable/dest = owner && !QDELETED(owner) ? owner : S
 		if (dest)
-			if (out_id == "iron_ingot" && S)
-				S.deposit_material("iron_ingot", out_qty)
+			if ((out_id in list("iron_ingot", "mithril_ingot", "refined_flux", "leather_strip", "wood_handle")) && S)
+				S.deposit_material(out_id, out_qty)
+			else if (ia_gamedata().material(out_id) && islist(ia_gamedata().material(out_id)["equip_slot"]))
+				var/obj/item/ia_material/gear = new(dest, out_id, out_qty)
+				gear.quality = output_quality
+				gear.forged_by = owner_char_id
 			else
 				var/obj/item/ia_crafted/crafted = new(dest, out_id, out_var, output_quality, out_qty, knowledge_variant)
+				crafted.forged_by = owner_char_id
 				crafted.ia_storey = dest.ia_storey
 		produced += list(list(
 			"item_id" = out_id,
@@ -928,6 +1019,37 @@ var/global/ia_contract_serial = 0
 			"quantity" = out_qty,
 		))
 		passive_drops = ia_roll_passive_research_drops(src, owner, S)
+		if (owner)
+			owner.apply_equipped_tool_wear(1)
+			ia_check_syncretic_secrets(owner, Z)
+	else if (contract_type == IA_CONTRACT_GATHER && islist(out_def))
+		var/g_id = out_def["item_id"] || "iron_ore"
+		var/g_qty = (isnum(out_def["quantity"]) ? out_def["quantity"] : 2) * quantity
+		if (S)
+			S.deposit_material(g_id, g_qty)
+		else if (owner)
+			new /obj/item/ia_material(owner, g_id, g_qty)
+		if (owner)
+			owner.apply_equipped_tool_wear(1)
+		produced += list(list("type" = "gathered", "item_id" = g_id, "quantity" = g_qty))
+	else if (contract_type == IA_CONTRACT_BUILD && islist(out_def))
+		var/b_type = out_def["building_type"] || target_build_type || "housing_cottage"
+		var/new_bid = "[zone_id]_[b_type]_[world.realtime]_[rand(1, 999)]"
+		var/datum/ia_building/built = new /datum/ia_building(new_bid, b_type, zone_id)
+		if (S)
+			built.set_stockpile(S)
+		if (Z)
+			Z.register_building(built)
+		produced += list(list("type" = "building_constructed", "building_id" = new_bid, "building_type" = b_type))
+		ia_record_chronicle("building_constructed", "Constructed [built.name]", "Citizens erected a new [built.name] ([new_bid]) in [zone_id].", zone_id, owner_char_id)
+	else if (contract_type == IA_CONTRACT_EXCAVATE_RUIN)
+		produced = ia_resolve_ruin_excavation(src, owner, S, deterministic_no_fail)
+	else if (contract_type == IA_CONTRACT_GREAT_WORK)
+		var/list/gw_res = ia_great_works().contribute_effort(target_great_work_id, effort_invested, zone_id, owner_char_id)
+		produced += list(gw_res)
+	else if (contract_type == IA_CONTRACT_TRANSMOGRIFY)
+		var/list/tm_res = ia_resolve_transmogrification(owner, target_transmog_species, deterministic_no_fail ? "SUCCESS" : null)
+		produced += list(tm_res)
 	else if (contract_type == IA_CONTRACT_CHANNEL_CHALICE)
 		var/obj/structure/ia_chalice/Ch = Z ? Z.get_chalice() : null
 		var/amt = (islist(out_def) && isnum(out_def["charge_amount"]) ? out_def["charge_amount"] : 25) * quantity
@@ -974,7 +1096,7 @@ var/global/ia_contract_serial = 0
 			if (!target_it && owner)
 				target_it = new /obj/item/ia_crafted(owner, "iron_sword", "tempered", IA_QUALITY_FINE, 1, "iron_sword:tempered")
 				target_it.mana_capacity = 30
-		var/list/art_res = ia_artifice_bind_rune(target_it, artifice_rune_id, artifice_mana_allocation, zone_id)
+		var/list/art_res = ia_artifice_bind_rune(target_it, artifice_rune_id, artifice_mana_allocation, zone_id, owner)
 		produced += list(art_res)
 
 	var/list/wu_list = distribute_wu()

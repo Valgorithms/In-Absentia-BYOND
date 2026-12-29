@@ -18,8 +18,8 @@
  * - Fail-closed if unauthenticated, uninvited, or gateway URL/secret is missing or invalid.
  * - Loopback-only Gateway URLs by default (`127.0.0.1`, `localhost`, `[::1]`) to prevent SSRF.
  * - Never exposes `gateway_secret` or Gateway JWT tokens to the browser.
- * - Strictly allowlists `/api/v1/*` proxy routes (never proxies `/api/v1/auth/*`,
- *   `/api/v1/world/raids/trigger`, or `/internal/*`).
+ * - Strictly allowlists player-facing `/api/v1/*` proxy routes (never proxies `/api/v1/auth/*`,
+ *   `/api/v1/world/raids/trigger`, `/api/v1/governance/elections/{id}/close`, or `/internal/*`).
  * - Authenticated SSE proxy (`/api/ia/stream`, `/api/hotel/ia/stream`) forwarding Gateway
  *   `GET /api/v1/events/stream` with zero secrets exposed and immediate upstream abort on
  *   browser disconnect.
@@ -43,7 +43,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, 'public');
 const DISCORD_ID_RE = /^[1-9]\d{16,19}$/;
 const SAFE_SEGMENT = '[A-Za-z0-9_.:-]{1,128}';
-const GAMEDATA_CATALOGS = '(?:materials|recipes|research-materials|buildings|species|consumables|runes|raids|governance|regions)';
+const GAMEDATA_CATALOGS = '(?:materials|recipes|research-materials|buildings|species|consumables|runes|raids|governance|regions|ruins|great-works|great_works)';
 const MAX_REQUEST_BODY = 64 * 1024;
 const MAX_RESPONSE_BODY = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -61,24 +61,26 @@ const STRIP_UPSTREAM_HEADERS = new Set([
 ]);
 
 /**
- * Strictly allowlisted routes mapped from `/api/ia/<path>` (or `/api/hotel/ia/<path>`)
+ * Strictly allowlisted player-facing routes mapped from `/api/ia/<path>` (or `/api/hotel/ia/<path>`)
  * to the ReactPHP Gateway `/api/v1/<path>`.
  *
- * Auth routes (`/auth/*`), internal webhooks (`/internal/*`), and admin-only raid triggers
- * (`/world/raids/trigger`) are intentionally excluded.
+ * Auth routes (`/auth/*`), internal webhooks (`/internal/*`), admin raid triggers
+ * (`/world/raids/trigger`), and admin election closures (`/governance/elections/{id}/close`)
+ * are intentionally excluded.
  */
 const ALLOWED_ROUTES = [
-  // Health & Gamedata catalogs
+  // Health & Gamedata catalogs (12 catalogs; secret entries redacted server-side)
   { methods: ['GET'], pattern: /^\/health$/ },
   { methods: ['GET'], pattern: new RegExp(`^/gamedata/${GAMEDATA_CATALOGS}$`) },
 
-  // Account & Legacy
+  // Account & Legacy (Phase 1 + Wave C Soul Echoes)
   { methods: ['GET'], pattern: /^\/account$/ },
   { methods: ['GET'], pattern: /^\/account\/skillpoints$/ },
   { methods: ['GET'], pattern: /^\/account\/knowledge-library$/ },
   { methods: ['GET'], pattern: /^\/account\/characters$/ },
+  { methods: ['GET'], pattern: /^\/account\/soul-echoes$/ },
 
-  // Characters (Phase 1 + Phase 2-6: consume, transfer, discoveries)
+  // Characters (Phase 1-6 + Waves A-C: standing-orders, equip, transmogrify)
   { methods: ['GET', 'POST'], pattern: /^\/characters$/ },
   { methods: ['GET', 'DELETE'], pattern: new RegExp(`^/characters/${SAFE_SEGMENT}$`) },
   {
@@ -92,13 +94,17 @@ const ALLOWED_ROUTES = [
     pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/research-journal/${SAFE_SEGMENT}$`),
   },
   {
+    methods: ['GET', 'PUT'],
+    pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/standing-orders$`),
+  },
+  {
     methods: ['POST'],
-    pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/(?:consume|transfer)$`),
+    pattern: new RegExp(`^/characters/${SAFE_SEGMENT}/(?:consume|transfer|equip|transmogrify)$`),
   },
 
-  // Contracts (Phase 1 + Phase 2-6: artifice, teach, reclaim)
+  // Contracts (Phase 1-6 + Wave C: excavate)
   { methods: ['GET', 'POST'], pattern: /^\/contracts$/ },
-  { methods: ['POST'], pattern: /^\/contracts\/(?:artifice|teach|reclaim)$/ },
+  { methods: ['POST'], pattern: /^\/contracts\/(?:artifice|teach|reclaim|excavate)$/ },
   { methods: ['GET', 'PATCH', 'DELETE'], pattern: new RegExp(`^/contracts/${SAFE_SEGMENT}$`) },
   {
     methods: ['GET'],
@@ -126,30 +132,46 @@ const ALLOWED_ROUTES = [
   { methods: ['GET'], pattern: new RegExp(`^/knowledge/${SAFE_SEGMENT}$`) },
   { methods: ['GET'], pattern: new RegExp(`^/knowledge/${SAFE_SEGMENT}/research-paths$`) },
 
-  // World, Chalice, Mana, Treasury, Raids, Regions
-  { methods: ['GET'], pattern: /^\/world\/(?:time|zones|events|raids|regions)$/ },
+  // World, Chalice, Mana, Treasury, Raids, Regions, Armory, Ruins, Anomalies, Great Works, Rings, Heirlooms, Chronicle
+  { methods: ['GET'], pattern: /^\/world\/(?:time|zones|events|raids|regions|great-works|heirlooms|chronicle)$/ },
+  { methods: ['GET'], pattern: /^\/world\/chronicle\.md$/, responseFormat: 'markdown' },
+  { methods: ['GET', 'POST'], pattern: /^\/world\/frontier-rings$/ },
   { methods: ['GET'], pattern: /^\/world\/raids\/next$/ },
   { methods: ['GET'], pattern: new RegExp(`^/world/zones/${SAFE_SEGMENT}$`) },
   {
     methods: ['GET'],
-    pattern: new RegExp(`^/world/zones/${SAFE_SEGMENT}/(?:buildings|stockpile|mana|chalice|treasury)$`),
+    pattern: new RegExp(`^/world/zones/${SAFE_SEGMENT}/(?:buildings|stockpile|mana|chalice|treasury|ruins|anomalies)$`),
+  },
+  {
+    methods: ['GET', 'POST'],
+    pattern: new RegExp(`^/world/zones/${SAFE_SEGMENT}/armory$`),
+  },
+  {
+    methods: ['POST'],
+    pattern: new RegExp(`^/world/great-works/${SAFE_SEGMENT}/(?:fund|contribute)$`),
   },
 
-  // Economy & Market
+  // Economy, Market & Commission Buy Orders (Wave B)
   { methods: ['GET', 'POST'], pattern: /^\/market\/listings$/ },
   { methods: ['POST'], pattern: /^\/market\/buy$/ },
   { methods: ['GET'], pattern: /^\/market\/history$/ },
+  { methods: ['GET', 'POST'], pattern: /^\/market\/commissions$/ },
+  { methods: ['POST'], pattern: new RegExp(`^/market/commissions/${SAFE_SEGMENT}/fulfill$`) },
   { methods: ['POST'], pattern: /^\/transfers$/ },
   { methods: ['GET'], pattern: /^\/economy\/stats$/ },
 
-  // Governance
+  // Governance, Elections, Bounties & Policies (Wave A)
   { methods: ['GET'], pattern: /^\/governance\/(?:offices|elections)$/ },
   { methods: ['GET', 'POST'], pattern: /^\/governance\/policies$/ },
-  { methods: ['POST'], pattern: new RegExp(`^/governance/elections/${SAFE_SEGMENT}/vote$`) },
+  { methods: ['GET', 'POST'], pattern: /^\/governance\/bounties$/ },
+  { methods: ['POST'], pattern: new RegExp(`^/governance/bounties/${SAFE_SEGMENT}/claim$`) },
+  { methods: ['POST'], pattern: new RegExp(`^/governance/elections/${SAFE_SEGMENT}/(?:vote|nominate)$`) },
 
   // Audit Log
   { methods: ['GET'], pattern: /^\/audit\/events$/ },
 ];
+
+const BLOCKED_ADMIN_ROUTE_RE = new RegExp(`^/governance/elections/${SAFE_SEGMENT}/close$`);
 
 /**
  * Validates gateway URL and secret. Returns `{ configured: true, gatewayUrl, gatewaySecret }`
@@ -238,7 +260,7 @@ export function resolveGatewayConfig(options = {}, groupRoot = null) {
 
 /**
  * Validates and normalizes a sub-path under `/api/ia` or `/api/hotel/ia`.
- * Rejects path traversal, null bytes, backslashes, and non-allowlisted paths.
+ * Rejects path traversal, null bytes, backslashes, admin-only endpoints, and non-allowlisted paths.
  */
 export function matchAllowedRoute(method, subPath) {
   if (typeof method !== 'string' || typeof subPath !== 'string') return null;
@@ -266,6 +288,7 @@ export function matchAllowedRoute(method, subPath) {
     || subPath === '/internal'
     || subPath.startsWith('/internal/')
     || subPath === '/world/raids/trigger'
+    || BLOCKED_ADMIN_ROUTE_RE.test(subPath)
   ) {
     return { blocked: true };
   }
@@ -274,7 +297,7 @@ export function matchAllowedRoute(method, subPath) {
   for (const rule of ALLOWED_ROUTES) {
     if (rule.pattern.test(subPath)) {
       if (rule.methods.includes(upper)) {
-        return { method: upper, subPath };
+        return { method: upper, subPath, responseFormat: rule.responseFormat ?? 'json' };
       }
       for (const m of rule.methods) allowedMethods.add(m);
     }
@@ -327,7 +350,6 @@ function buildSafeQuery(searchParams) {
   if (searchParams && typeof searchParams.entries === 'function') {
     for (const [k, v] of searchParams.entries()) {
       if (typeof k === 'string' && typeof v === 'string' && k.length <= 64 && v.length <= 256) {
-        // Never allow browser-supplied auth tokens in query strings
         const lower = k.toLowerCase();
         if (lower === 'token' || lower === 'api_key' || lower === 'gateway_secret' || lower === 'authorization') continue;
         queryPairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
@@ -338,7 +360,7 @@ function buildSafeQuery(searchParams) {
 }
 
 /**
- * Performs a loopback HTTP/HTTPS JSON request to the ReactPHP Gateway using Node's
+ * Performs a loopback HTTP/HTTPS request to the ReactPHP Gateway using Node's
  * standard library (works offline without any third-party packages).
  */
 function defaultHttpRequest(targetUrl, { method = 'GET', headers = {}, body = null, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
@@ -496,8 +518,8 @@ export class IaGatewayProxy {
   }
 
   /**
-   * Handles one authenticated JSON API call for `discordId` at `subPath` (e.g. `/contracts`).
-   * Returns `[statusCode, responseBody]`.
+   * Handles one authenticated API call for `discordId` at `subPath` (e.g. `/contracts` or `/world/chronicle.md`).
+   * Returns `[statusCode, responseBody]` or `[statusCode, Buffer, contentType, cacheControl]`.
    */
   async handle(discordId, method, subPath, searchParams, readBodyFn) {
     if (!DISCORD_ID_RE.test(String(discordId ?? ''))) {
@@ -549,23 +571,30 @@ export class IaGatewayProxy {
 
     const qs = buildSafeQuery(searchParams);
     const targetUrl = `${this.config.gatewayUrl}/api/v1${matched.subPath}${qs}`;
+    const accept = matched.responseFormat === 'markdown'
+      ? 'text/markdown, text/plain;q=0.9, application/json;q=0.5'
+      : 'application/json';
 
     try {
       let token = await this.#getBearerToken(discordId);
-      let upstream = await this.#forward(targetUrl, matched.method, token, discordId, body);
+      let upstream = await this.#forward(targetUrl, matched.method, token, discordId, body, accept);
       if (upstream.status === 401) {
         this.clearToken(discordId);
         token = await this.#getBearerToken(discordId, { forceRefresh: true });
-        upstream = await this.#forward(targetUrl, matched.method, token, discordId, body);
+        upstream = await this.#forward(targetUrl, matched.method, token, discordId, body, accept);
       }
 
+      if (matched.responseFormat === 'markdown' && upstream.status >= 200 && upstream.status < 300) {
+        const mdText = typeof upstream.text === 'string' ? upstream.text : '';
+        return [upstream.status, Buffer.from(mdText, 'utf8'), 'text/markdown; charset=utf-8', 'no-store'];
+      }
       if (upstream.json !== null && typeof upstream.json === 'object') {
         return [upstream.status, sanitizeUpstreamPayload(upstream.json)];
       }
       if (upstream.status === 204) {
         return [200, { ok: true }];
       }
-      return [502, { error: 'bad_gateway', message: 'In Absentia gateway returned a non-JSON response.' }];
+      return [502, { error: 'bad_gateway', message: 'In Absentia gateway returned an unexpected response.' }];
     } catch (err) {
       if (err?.code === 'exchange_failed') {
         return [502, { error: 'gateway_auth_failed', message: 'Could not establish a session with the In Absentia gateway.' }];
@@ -730,8 +759,9 @@ export class IaGatewayProxy {
     return [200, Buffer.from(payload, 'utf8'), 'text/event-stream; charset=utf-8', 'no-cache, no-transform'];
   }
 
-  async #forward(targetUrl, method, token, discordId, body) {
+  async #forward(targetUrl, method, token, discordId, body, accept = 'application/json') {
     const headers = {
+      Accept: accept,
       Authorization: `Bearer ${token}`,
       'X-Discord-User-Id': discordId,
     };
@@ -808,6 +838,22 @@ function sendJson(res, status, body) {
     'Content-Length': bytes.length,
   });
   res.end(bytes);
+}
+
+function sendProxyResult(res, resultTuple) {
+  const [status, body, contentType = 'application/json; charset=utf-8', cacheControl = 'no-store'] = resultTuple;
+  if (Buffer.isBuffer(body)) {
+    res.writeHead(status, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Length': body.length,
+    });
+    res.end(body);
+    return;
+  }
+  sendJson(res, status, body);
 }
 
 /**
@@ -1010,14 +1056,14 @@ export function mountIaPanel(app, options = {}) {
         if (!auth.ok) {
           return sendJson(res, auth.status, auth.body);
         }
-        const [status, body] = await proxy.handle(
+        const resultTuple = await proxy.handle(
           auth.user,
           req.method ?? 'GET',
           subPath,
           url.searchParams,
           max => readJsonBody(req, max),
         );
-        return sendJson(res, status, body);
+        return sendProxyResult(res, resultTuple);
       })().catch(err => {
         console.error('IA panel request failed:', err?.message ?? err);
         if (!res.headersSent) sendJson(res, 500, { error: 'failed', message: 'Something went wrong here.' });

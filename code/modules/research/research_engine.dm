@@ -83,13 +83,19 @@
 		return drops_out
 	if (owner && C.target_knowledge)
 		ia_discover_variant(owner, C.target_knowledge, IA_DISCOVER_ENCOUNTER)
+		var/list/v_clues = tbl["variant_clues"]
+		if (islist(v_clues))
+			for (var/secret_var in v_clues)
+				ia_unlock_secret(owner, "recipe", secret_var, IA_DISCOVER_RELIC)
+				ia_discover_variant(owner, secret_var, IA_DISCOVER_RELIC)
 	var/q_mult = GD.quality_multiplier(C.output_quality || IA_QUALITY_FINE)
 	var/exp_val = istype(owner) ? owner.get_expertise(C.discipline) : 0
 	var/exp_mult = 1.0 + clamp(exp_val * 0.02, 0, 1.5)
+	var/gw_mult = ia_great_works_bonus("research_drop_mult") || 1.0
 	for (var/cycle in 1 to max(1, C.quantity))
 		for (var/list/entry in tbl["drops"])
 			var/base_c = isnum(entry["base_chance"]) ? entry["base_chance"] : 0.25
-			var/eff_chance = clamp(base_c * q_mult * exp_mult, 0, 1)
+			var/eff_chance = clamp(base_c * q_mult * exp_mult * gw_mult, 0, 1)
 			if (guaranteed || prob(eff_chance * 100))
 				var/res_id = entry["research_material_id"]
 				var/qty = isnum(entry["min_qty"]) ? entry["min_qty"] : 1
@@ -106,10 +112,17 @@
 		return drops_out
 	var/exp_val = istype(owner) ? owner.get_expertise(C.discipline) : 0
 	var/exp_factor = max(0.5, exp_val * 0.05)
+	var/gw_mult = ia_great_works_bonus("research_drop_mult") || 1.0
+	var/rw_bonus = 0
+	if (istype(owner))
+		for (var/obj/item/eq in owner.equipped_items_list())
+			if (eq.active_runeword == "artisans_tempo")
+				rw_bonus = 0.15
+				break
 	for (var/list/entry in entries)
 		var/base_c = isnum(entry["base_passive_chance"]) ? entry["base_passive_chance"] : 0.01
 		var/rel = isnum(entry["relevance"]) ? entry["relevance"] : 0.5
-		var/chance = clamp(base_c * exp_factor * rel, 0, 0.5)
+		var/chance = clamp((base_c * exp_factor * rel * gw_mult) + rw_bonus, 0, 0.65)
 		if (force_drop || prob(chance * 100))
 			var/res_id = entry["research_material_id"]
 			ia_spawn_research_drop(res_id, 1, owner, S)
@@ -120,9 +133,38 @@
 		ia_check_expertise_discoveries(owner, C.discipline)
 	return drops_out
 
+/// Deterministic regional/seasonal shift on regional_drift_keys (Wave C anti-spoiler drift).
+/// Keeps intuitive core parameters fixed while shifting 1-2 regional keys by (world_seed, zone_id, arcane_season).
+/proc/ia_effective_trial_solution(list/space, zone_id = "ironhaven", apply_drift = TRUE)
+	if (!islist(space) || !islist(space["hidden_solution"]))
+		return list()
+	var/list/sol = space["hidden_solution"].Copy()
+	if (!apply_drift)
+		return sol
+	var/list/drift_keys = space["regional_drift_keys"]
+	var/list/opts_map = space["parameter_options"]
+	if (!islist(drift_keys) || !length(drift_keys) || !islist(opts_map))
+		return sol
+	var/datum/ia_zone/Z = ia_zone_get(zone_id)
+	var/seed_str = Z ? "[Z.world_seed]:[zone_id]:[Z.arcane_season]" : "default:[zone_id]:vernal_tide"
+	// Note: Ironhaven core on default vernal_tide keeps base solution (offset 0) so starter/core trials remain intuitive,
+	// while frontier regions / shifted seasons deterministically drift regional_drift_keys!
+	if (zone_id == "ironhaven" && (!Z || Z.arcane_season == "vernal_tide"))
+		return sol
+	var/hash_hex = md5(seed_str)
+	var/seed_num = text2ascii(hash_hex, 1) + text2ascii(hash_hex, 2) + text2ascii(hash_hex, 3)
+	for (var/dk in drift_keys)
+		var/list/choices = opts_map[dk]
+		if (islist(choices) && length(choices) > 1)
+			var/cur_idx = choices.Find(sol[dk]) || 1
+			var/shift = (seed_num % (choices.len - 1)) + 1
+			var/new_idx = ((cur_idx - 1 + shift) % choices.len) + 1
+			sol[dk] = choices[new_idx]
+	return sol
+
 /// Evaluates an Experimental Research Trial against research_materials.json hidden parameter space.
 /// Returns structured match tier, observation, spawned physical drops, and records in research_journal.
-/proc/ia_execute_experimental_trial(datum/ia_contract/C, mob/living/ia_citizen/researcher, list/submitted_params, guaranteed_drops = FALSE)
+/proc/ia_execute_experimental_trial(datum/ia_contract/C, mob/living/ia_citizen/researcher, list/submitted_params, guaranteed_drops = FALSE, use_regional_drift = TRUE)
 	if (!istype(C) || QDELETED(C))
 		return list("ok" = FALSE, "code" = "CONTRACT_NOT_FOUND", "detail" = "Research contract not found.")
 	if (!istype(researcher) || QDELETED(researcher) || !researcher.alive)
@@ -175,8 +217,8 @@
 		if (!S || !S.consume_unreserved(trial_mats, researcher))
 			return list("ok" = FALSE, "code" = "INSUFFICIENT_MATERIALS", "detail" = "Missing trial reagents.")
 
-	// 3. Compare submitted parameters against hidden_solution.
-	var/list/solution = space["hidden_solution"]
+	// 3. Compare submitted parameters against dynamic seeded solution (Wave C regional drift!).
+	var/list/solution = ia_effective_trial_solution(space, C.zone_id, use_regional_drift)
 	var/matches = 0
 	var/total = 0
 	if (islist(solution))

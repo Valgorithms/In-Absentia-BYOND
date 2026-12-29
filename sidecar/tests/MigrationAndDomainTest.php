@@ -22,7 +22,12 @@ final class MigrationAndDomainTest extends TestCase
         $runner = new MigrationRunner($pdo, dirname(__DIR__) . '/migrations');
 
         $first = $runner->runPending();
-        self::assertSame(['001_init.sql', '002_discord_identity_and_ledger.sql', '003_phases_2_to_6.sql'], $first);
+        self::assertSame([
+            '001_init.sql',
+            '002_discord_identity_and_ledger.sql',
+            '003_phases_2_to_6.sql',
+            '004_waves_a_to_d.sql',
+        ], $first);
 
         $second = $runner->runPending();
         self::assertSame([], $second);
@@ -47,6 +52,19 @@ final class MigrationAndDomainTest extends TestCase
             'region_transfers',
             'consumable_buffs',
             'artificed_items',
+            'standing_orders',
+            'treasury_bounties',
+            'bounty_claims',
+            'escrowed_contract_wages',
+            'commission_orders',
+            'discovered_secrets',
+            'soul_echoes',
+            'heirloom_records',
+            'great_works_progress',
+            'frontier_rings',
+            'world_chronicle',
+            'election_candidates',
+            'zone_armory',
         ] as $expected) {
             self::assertContains($expected, $tables);
         }
@@ -56,19 +74,22 @@ final class MigrationAndDomainTest extends TestCase
     {
         $loader = new GameDataLoader(dirname(__DIR__, 2) . '/data/gamedata');
 
-        self::assertCount(10, $loader->catalogNames());
-        self::assertCount(21, $loader->materials());
+        self::assertCount(12, $loader->catalogNames());
+        self::assertCount(35, $loader->materials());
         self::assertNotNull($loader->material('iron_ingot'));
-        self::assertCount(13, $loader->recipes());
+        self::assertCount(40, $loader->recipes());
         self::assertNotNull($loader->recipe('iron_sword:folded'));
         self::assertSame(4, $loader->skillpointCostForKnowledge('iron_sword:folded'));
-        self::assertCount(12, $loader->researchMaterials());
+        self::assertCount(15, $loader->researchMaterials());
         self::assertNotNull($loader->experimentalTrialSpace('iron_sword:folded'));
         self::assertCount(7, $loader->buildings());
-        self::assertCount(4, $loader->species());
+        self::assertCount(7, $loader->species());
         self::assertCount(5, $loader->consumables());
         self::assertCount(6, $loader->runes());
+        self::assertCount(3, $loader->runewords());
         self::assertCount(3, $loader->regions());
+        self::assertCount(5, $loader->ruins());
+        self::assertCount(5, $loader->greatWorks());
         self::assertTrue((bool) $loader->speciesById('ironhoof_strider')['allow_mount']);
     }
 

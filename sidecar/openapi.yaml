@@ -176,6 +176,11 @@ paths:
       summary: List characters owned by the authenticated account
       responses:
         "200": { description: Character list }
+  /api/v1/account/soul-echoes:
+    get:
+      summary: List Ancestral Soul Echoes available for character creation attunement
+      responses:
+        "200": { description: Soul Echoes list }
   /api/v1/characters:
     get:
       summary: List characters owned by the authenticated account
@@ -328,6 +333,45 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Transfer recorded }
+  /api/v1/characters/{id}/standing-orders:
+    get:
+      summary: Get character in-absentia standing orders fallback routine queue
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Standing orders }
+    put:
+      summary: Update character standing orders and sync ia_standing_orders_set to BYOND
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated standing orders }
+  /api/v1/characters/{id}/equip:
+    post:
+      summary: Equip or unequip gear/tool into a character slot (ia_equip_item)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Equipment updated }
+  /api/v1/characters/{id}/transmogrify:
+    post:
+      summary: Begin a risky mid-life Transmogrification ritual into a discovered target species (ia_transmogrify)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Transmogrification contract started }
   /api/v1/contracts:
     get:
       summary: List contracts (filterable by zone_id, status, contribution_mode, character_id)
@@ -352,6 +396,11 @@ paths:
       summary: Declare an OPEN RECLAIM_TERRITORY ward-pylon contract (ia_reclaim_territory)
       responses:
         "201": { description: Reclamation contract created }
+  /api/v1/contracts/excavate:
+    post:
+      summary: Declare an EXCAVATE_RUIN contract to uncover unidentified relics (ia_ruin_excavate)
+      responses:
+        "201": { description: Excavation contract created }
   /api/v1/contracts/{id}:
     get:
       summary: Inspect contract effort bucket, contributors, inputs, and warnings
@@ -562,6 +611,45 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Civic treasury }
+  /api/v1/world/zones/{id}/armory:
+    get:
+      summary: Inspect Town Hall Civic Armory defense rating, Minuteman count, and donated gear
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone armory }
+    post:
+      summary: Donate weapons/wards to the Civic Armory and optionally enlist as Minuteman (ia_armory_donate)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Gear donated to armory }
+  /api/v1/world/zones/{id}/ruins:
+    get:
+      summary: List excavatable Buried Ruins in the zone
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone ruins }
+  /api/v1/world/zones/{id}/anomalies:
+    get:
+      summary: Scan active Miasma Anomalies in the zone (merges live ia_anomaly_scan)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Zone anomalies }
   /api/v1/world/events:
     get:
       summary: Recent world events (raids, policies, milestones)
@@ -590,6 +678,55 @@ paths:
       summary: List multi-region shard manifest merged with active zone telemetry
       responses:
         "200": { description: Regions list }
+  /api/v1/world/heirlooms:
+    get:
+      summary: List awakened Fabled Heirlooms and their provenance logs
+      responses:
+        "200": { description: Heirlooms list }
+  /api/v1/world/great-works:
+    get:
+      summary: List National Great Works and current stage/funding progress
+      responses:
+        "200": { description: Great Works list }
+  /api/v1/world/great-works/{id}/fund:
+    post:
+      summary: Allocate Civic Treasury WU toward a National Great Work (office holder only; ACID)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Great Work funded }
+  /api/v1/world/great-works/{id}/contribute:
+    post:
+      summary: Contribute effort/materials toward a National Great Work stage (ia_great_work_contribute)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Contribution recorded }
+  /api/v1/world/frontier-rings:
+    get:
+      summary: List procedurally charted Ring 4+ frontier shards
+      responses:
+        "200": { description: Frontier rings }
+    post:
+      summary: Deterministically chart/generate the next Frontier Ring (ia_frontier_ring_generate)
+      responses:
+        "201": { description: Frontier ring charted }
+  /api/v1/world/chronicle:
+    get:
+      summary: Query the Living Nation Chronicle (JSON milestones)
+      responses:
+        "200": { description: Chronicle entries }
+  /api/v1/world/chronicle.md:
+    get:
+      summary: Export the Living Nation Chronicle rendered as Markdown (text/markdown)
+      responses:
+        "200": { description: Markdown chronicle chapter }
   /api/v1/audit/events:
     get:
       summary: Query immutable audit events (before/after JSON snapshots) scoped to the caller account
@@ -619,6 +756,25 @@ paths:
       summary: Recent completed WU market sales
       responses:
         "200": { description: Market history }
+  /api/v1/market/commissions:
+    get:
+      summary: List open WU Commission Buy Orders
+      responses:
+        "200": { description: Commission orders }
+    post:
+      summary: Post an escrowed WU Commission Buy Order for a crafted item (with min_quality & optional rune)
+      responses:
+        "201": { description: Commission created }
+  /api/v1/market/commissions/{id}/fulfill:
+    post:
+      summary: Fulfill an open Commission Buy Order, atomically transferring item & escrowed WU
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Commission fulfilled }
   /api/v1/transfers:
     post:
       summary: Direct WU transfer between living characters (ACID double-entry)
@@ -641,7 +797,7 @@ paths:
         "200": { description: Elections list }
   /api/v1/governance/elections/{id}/vote:
     post:
-      summary: Cast one ballot per living character in an open election
+      summary: Cast one ballot per living character with >= 10 earned civic WU in an open election
       parameters:
         - name: id
           in: path
@@ -649,6 +805,48 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Ballot recorded }
+  /api/v1/governance/elections/{id}/nominate:
+    post:
+      summary: Nominate a qualifying character (min prestige & civic WU) in an open election
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Candidate nominated }
+  /api/v1/governance/elections/{id}/close:
+    post:
+      summary: Close an open election, install the winner, and sync ia_office_buffs_sync to BYOND
+      security:
+        - gatewaySecret: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Election closed }
+  /api/v1/governance/bounties:
+    get:
+      summary: List Civic Treasury Noticeboard Bounties
+      responses:
+        "200": { description: Bounties list }
+    post:
+      summary: Post a Treasury-backed Civic Bounty (office holder only)
+      responses:
+        "201": { description: Bounty posted }
+  /api/v1/governance/bounties/{id}/claim:
+    post:
+      summary: Claim an open Civic Bounty (ACID debit from zone treasury_wu + immutable wu_transactions)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Bounty paid }
   /api/v1/governance/policies:
     get:
       summary: List enacted governance policies

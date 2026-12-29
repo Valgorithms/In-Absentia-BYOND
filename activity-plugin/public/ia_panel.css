@@ -424,6 +424,56 @@ button.ia-danger:hover {
   text-align: center;
 }
 
+.ia-secret-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--accent);
+  background: hsl(35 28% 12%);
+  color: var(--accent);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.ia-priority-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ia-priority-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-deep);
+  font-size: 12px;
+  color: var(--heading);
+}
+
+.ia-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 29px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ia-link-btn:hover {
+  border-color: var(--accent);
+  color: var(--heading);
+}
+
 .ia-foot {
   flex: none;
   display: flex;

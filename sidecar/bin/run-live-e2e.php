@@ -55,22 +55,27 @@ $whSecret = 'live-e2e-wh-secret-' . bin2hex(random_bytes(16));
 $agentToken = 'ia_live_e2e_token_' . bin2hex(random_bytes(16));
 $agentCfgLine = "agent ia_gateway {$agentToken} observe,ia_write,ia_admin\nallow_address 127.0.0.1\n";
 
-// Also write temporary config/agent-control.txt only if none exists, cleaning it up on exit
-$configDir = $repoRoot . DIRECTORY_SEPARATOR . 'config';
-$agentCfgFile = $configDir . DIRECTORY_SEPARATOR . 'agent-control.txt';
-$createdAgentCfg = false;
-$createdConfigDir = false;
-if (!is_file($agentCfgFile)) {
-    if (!is_dir($configDir)) {
-        mkdir($configDir, 0775, true);
-        $createdConfigDir = true;
-    }
-    file_put_contents($agentCfgFile, $agentCfgLine);
-    $createdAgentCfg = true;
+// Isolate DreamDaemon inside $tempDir so we never touch or collide with a developer's repo config/agent-control.txt
+$ddWorkDir = $tempDir . DIRECTORY_SEPARATOR . 'dd_work';
+mkdir($ddWorkDir . DIRECTORY_SEPARATOR . 'config', 0775, true);
+mkdir($ddWorkDir . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'gamedata', 0775, true);
+file_put_contents($ddWorkDir . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'agent-control.txt', $agentCfgLine);
+
+$ddDmbCopy = $ddWorkDir . DIRECTORY_SEPARATOR . basename($dmbPath);
+if (!copy($dmbPath, $ddDmbCopy)) {
+    throw new RuntimeException("Failed to stage DMB into {$ddDmbCopy}");
+}
+$rscPath = preg_replace('/\.dmb$/i', '.rsc', $dmbPath);
+if (is_string($rscPath) && is_file($rscPath)) {
+    @copy($rscPath, $ddWorkDir . DIRECTORY_SEPARATOR . basename($rscPath));
+}
+$srcGamedataDir = $repoRoot . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'gamedata';
+foreach (glob($srcGamedataDir . DIRECTORY_SEPARATOR . '*.json') ?: [] as $jsonFile) {
+    copy($jsonFile, $ddWorkDir . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'gamedata' . DIRECTORY_SEPARATOR . basename($jsonFile));
 }
 
 $procs = [];
-$cleanup = static function () use (&$procs, $tempDir, $createdAgentCfg, $createdConfigDir, $agentCfgFile, $configDir): void {
+$cleanup = static function () use (&$procs, $tempDir): void {
     foreach ($procs as $proc) {
         if (is_resource($proc)) {
             $status = proc_get_status($proc);
@@ -86,12 +91,6 @@ $cleanup = static function () use (&$procs, $tempDir, $createdAgentCfg, $created
         }
     }
     $procs = [];
-    if ($createdAgentCfg && is_file($agentCfgFile)) {
-        @unlink($agentCfgFile);
-    }
-    if ($createdConfigDir && is_dir($configDir)) {
-        @rmdir($configDir);
-    }
     deleteDirRecursive($tempDir);
 };
 register_shutdown_function($cleanup);
@@ -108,7 +107,7 @@ try {
         $existingLd = (string) ($ddEnv['LD_LIBRARY_PATH'] ?? '');
         $ddEnv['LD_LIBRARY_PATH'] = $existingLd !== '' ? ($ddDir . ':' . $existingLd) : $ddDir;
     }
-    $ddCmd = [$ddBin, $dmbPath, (string) $byondPort, '-trusted'];
+    $ddCmd = [$ddBin, $ddDmbCopy, (string) $byondPort, '-trusted'];
     if (PHP_OS_FAMILY === 'Windows') {
         $ddCmd[] = '-log';
         $ddCmd[] = $ddLog;
@@ -124,7 +123,7 @@ try {
             2 => ['file', $ddErrLog, 'w'],
         ],
         $ddPipes,
-        $repoRoot,
+        $ddWorkDir,
         $ddEnv
     );
     if (!is_resource($ddProc)) {
@@ -201,13 +200,58 @@ try {
     $assert($code === 201 && !empty($char['id']), 'POST /api/v1/characters');
     $charId = (string) $char['id'];
 
-    // Step 4: GameData catalogs + World Regions + Chalice
+    // Step 4: GameData catalogs (verifying secret redaction!) + World Regions + Chalice
     [$code, $runesCat] = httpJson('GET', "{$base}/api/v1/gamedata/runes", null, $auth);
-    $assert($code === 200 && !empty($runesCat['data']['runes']), 'GET /api/v1/gamedata/runes');
+    $assert($code === 200 && !empty($runesCat['data']['runes']), 'GET /api/v1/gamedata/runes', $runesCat);
+    $assert(($runesCat['redacted_secret_count'] ?? 0) >= 3 && !str_contains(json_encode($runesCat), 'beacon_of_the_watch'), 'Secret runewords redacted from /gamedata/runes');
+
+    [$code, $recipesCat] = httpJson('GET', "{$base}/api/v1/gamedata/recipes", null, $auth);
+    $assert($code === 200 && ($recipesCat['redacted_secret_count'] ?? 0) >= 5 && !str_contains(json_encode($recipesCat), 'iron_sword:ichor_folded'), 'Secret recipes redacted from /gamedata/recipes');
+
     [$code, $regions] = httpJson('GET', "{$base}/api/v1/world/regions", null, $auth);
     $assert($code === 200 && count($regions['regions'] ?? []) >= 3, 'GET /api/v1/world/regions');
     [$code, $chalice] = httpJson('GET', "{$base}/api/v1/world/zones/ironhaven/chalice", null, $auth);
     $assert($code === 200 && isset($chalice['mana_charge']), 'GET /api/v1/world/zones/ironhaven/chalice');
+
+    // Step 4b: Wave A-D live endpoints (standing-orders, equip, armory, great-works, frontier-rings, bounties, chronicle)
+    [$code, $so] = httpJson('PUT', "{$base}/api/v1/characters/{$charId}/standing-orders", [
+        'priority_list' => ['CHALICE', 'REPAIR', 'GATHER', 'REST'],
+        'rest_stamina_threshold' => 25,
+        'miasma_retreat_threshold' => 0.65,
+    ], $auth);
+    $assert($code === 200 && ($so['priority_list'][0] ?? '') === 'CHALICE', 'PUT /standing-orders (live ia_standing_orders_set)', $so);
+
+    [$code, $eq] = httpJson('POST', "{$base}/api/v1/characters/{$charId}/equip", [
+        'item_id' => 'smith_hammer',
+        'slot' => 'tool',
+    ], $auth);
+    $assert($code === 200 && ($eq['slot'] ?? '') === 'tool', 'POST /equip (live ia_equip_item)', $eq);
+
+    [$code, $armory] = httpJson('POST', "{$base}/api/v1/world/zones/ironhaven/armory", [
+        'character_id' => $charId,
+        'item_id' => 'ward_lantern',
+        'item_type' => 'ward_lantern',
+        'quality' => 'FINE',
+        'minuteman_opt_in' => true,
+    ], $auth);
+    $assert($code === 201 && ($armory['defense_rating'] ?? 0) > 0, 'POST /armory (live ia_armory_donate)', $armory);
+
+    [$code, $gwList] = httpJson('GET', "{$base}/api/v1/world/great-works", null, $auth);
+    $assert($code === 200 && count($gwList['great_works'] ?? []) === 5, 'GET /world/great-works', $gwList);
+
+    [$code, $ring4] = httpJson('POST', "{$base}/api/v1/world/frontier-rings", [
+        'character_id' => $charId,
+        'ring_number' => 4,
+    ], $auth);
+    $assert($code === 201 && ($ring4['ring_number'] ?? 0) === 4, 'POST /world/frontier-rings (live ia_frontier_ring_generate)', $ring4);
+
+    [$code, $bounties] = httpJson('GET', "{$base}/api/v1/governance/bounties", null, $auth);
+    $assert($code === 200 && array_key_exists('bounties', $bounties), 'GET /governance/bounties', $bounties);
+
+    [$code, $chronJson] = httpJson('GET', "{$base}/api/v1/world/chronicle", null, $auth);
+    $assert($code === 200 && count($chronJson['entries'] ?? []) >= 1, 'GET /world/chronicle', $chronJson);
+    [$mdCode, $mdRaw] = httpRaw('GET', "{$base}/api/v1/world/chronicle.md", null, $auth);
+    $assert($mdCode === 200 && str_contains($mdRaw, '# The Living Chronicle of Ironhaven'), 'GET /world/chronicle.md');
 
     // Step 5: Declare CRAFT contract in real DreamDaemon -> inspect -> pause -> resume -> cancel
     [$code, $contract] = httpJson('POST', "{$base}/api/v1/contracts", [
@@ -270,15 +314,35 @@ try {
     [$code, $raids] = httpJson('GET', "{$base}/api/v1/world/raids", null, $auth);
     $assert($code === 200 && count($raids['raids'] ?? []) >= 1, 'GET /world/raids');
 
-    // Step 9: Governance vote
+    // Step 9: Governance anti-ballot-stuffing gate (< 10 WU rejected 422), then mint 20 WU via signed webhook -> vote succeeds!
     [$code, $elections] = httpJson('GET', "{$base}/api/v1/governance/elections", null, $auth);
-    $assert($code === 200 && !empty($elections['elections']), 'GET /governance/elections');
+    $assert($code === 200 && !empty($elections['elections']), 'GET /governance/elections', $elections);
     $electionId = (string) $elections['elections'][0]['id'];
+    [$code, $blockedVote] = httpJson('POST', "{$base}/api/v1/governance/elections/{$electionId}/vote", [
+        'character_id' => $charId,
+        'candidate_id' => $charId,
+    ], $auth);
+    $assert($code === 422 && ($blockedVote['error'] ?? '') === 'INSUFFICIENT_CIVIC_WU', '0-WU alt blocked from voting (422 INSUFFICIENT_CIVIC_WU)', $blockedVote);
+
+    $mintBody = json_encode([
+        'event' => 'wu.mint',
+        'idempotency_key' => 'e2e-civic-wu:' . $charId,
+        'payload' => [
+            'contract_id' => $contractId,
+            'character_id' => $charId,
+            'zone_id' => 'ironhaven',
+            'wu_gross' => 20.0,
+        ],
+    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    $mintSig = 'sha256=' . hash_hmac('sha256', $mintBody, $whSecret);
+    [$code, $mintRes] = httpJson('POST', "{$base}/internal/world-events", json_decode($mintBody, true), ['X-Webhook-Signature: ' . $mintSig]);
+    $assert($code === 200 && ($mintRes['net_wu'] ?? 0) > 0, 'Signed wu.mint webhook credits civic WU', $mintRes);
+
     [$code, $vote] = httpJson('POST', "{$base}/api/v1/governance/elections/{$electionId}/vote", [
         'character_id' => $charId,
         'candidate_id' => $charId,
     ], $auth);
-    $assert($code === 200 && ($vote['tally'][$charId] ?? 0) === 1, 'POST /governance/elections/{id}/vote');
+    $assert($code === 200 && ($vote['tally'][$charId] ?? 0) === 1, 'POST /governance/elections/{id}/vote after earning civic WU', $vote);
 
     // Step 10: Live RFC 6455 WebSocket handshake + masked subscribe frame + SSE one-shot check
     $wsOk = testLiveWebSocket('127.0.0.1', $gatewayPort, (string) $ex['token']);
@@ -292,10 +356,10 @@ try {
     $assert($code === 200 && count($auditEvents['events'] ?? []) >= 1, 'GET /api/v1/audit/events');
 
     [$code, $retire] = httpJson('DELETE', "{$base}/api/v1/characters/{$charId}", null, $auth);
-    $assert($code === 200 && ($retire['status'] ?? '') === 'retired', 'DELETE /api/v1/characters/{id} (live DreamDaemon ia_character_retire)');
+    $assert($code === 200 && ($retire['status'] ?? '') === 'retired' && ($retire['skillpoints_earned'] ?? -1) === 0, 'DELETE /api/v1/characters/{id} blocks low-WU SP farming exploit', $retire);
 
     [$code, $sp] = httpJson('GET', "{$base}/api/v1/account/skillpoints", null, $auth);
-    $assert($code === 200 && ($sp['banked'] ?? 0) >= 2 && ($sp['can_create_free'] ?? false) === true, 'GET /api/v1/account/skillpoints post-retirement');
+    $assert($code === 200 && ($sp['banked'] ?? -1) === 0 && ($sp['can_create_free'] ?? false) === true, 'GET /api/v1/account/skillpoints post-retirement', $sp);
 
     fwrite(STDOUT, "LIVE_E2E_PASS ({$checks} live checks across DreamDaemon:{$byondPort} <-> ia-gateway:{$gatewayPort})\n");
     $cleanup();

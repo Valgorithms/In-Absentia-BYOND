@@ -1,19 +1,66 @@
 // Rune Artificing (binding runes.json into /datum/component/mana_infused items with
-// capacity & instability checks) and Mana Storms / Miasma Surges over ss_env_radiation.
+// capacity & instability checks, plus Wave C Secret Harmonic Runewords!)
+// and Mana Storms / Miasma Surges over ss_env_radiation.
 
-/// Binds rune_id from data/gamedata/runes.json into target_item's /datum/component/mana_infused.
-/// Evaluates effective_cap and instability_thresholds; over-allocation causes degradation or rupture!
-/proc/ia_artifice_bind_rune(obj/item/target_item, rune_id, mana_allocation = null, zone_id = "ironhaven")
+/// Evaluates whether target_item's bound runes trigger a 2-ingredient clue or complete a 3-ingredient
+/// secret Harmonic Runeword (beacon_of_the_watch, artisans_tempo, abyssal_siphon).
+/proc/ia_check_runeword_resonance(obj/item/target_item, mob/living/ia_citizen/artisan = null, zone_id = "ironhaven")
+	if (!istype(target_item) || QDELETED(target_item))
+		return null
+	var/datum/component/mana_infused/MI = target_item.GetComponent(/datum/component/mana_infused)
+	if (!MI || !islist(MI.runes) || !length(MI.runes))
+		return null
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	if (!islist(GD.runewords))
+		return null
+	var/list/clues_found = list()
+	var/activated = null
+	for (var/rw_id in GD.runewords)
+		var/list/rw = GD.runewords[rw_id]
+		if (!islist(rw) || !islist(rw["ingredients"]))
+			continue
+		var/list/ing = rw["ingredients"]
+		var/matched = 0
+		for (var/req in ing)
+			if (req in MI.runes)
+				matched++
+		if (matched >= ing.len)
+			target_item.active_runeword = rw_id
+			activated = list(
+				"runeword_id" = rw_id,
+				"name" = rw["name"],
+				"resonance_bonus" = islist(rw["resonance_bonus"]) ? rw["resonance_bonus"].Copy() : list(),
+			)
+			if (istype(artisan))
+				ia_unlock_secret(artisan, "runeword", rw_id, IA_DISCOVER_RESEARCH_CLUE)
+			ia_record_chronicle("runeword", "Harmonic Runeword Awakened: [rw["name"]]", "[target_item.name] resonated with the secret runeword [rw["name"]].", zone_id, artisan ? artisan.ia_char_id : null, activated)
+			break
+		else if (matched == 2 && istext(rw["two_rune_clue"]))
+			clues_found += rw["two_rune_clue"]
+			if (istype(artisan))
+				LAZYADD(artisan.research_journal, list(list(
+					"knowledge_id" = "runeword_resonance",
+					"character_id" = artisan.ia_char_id,
+					"match_tier" = "runeword_clue",
+					"observation" = rw["two_rune_clue"],
+					"drops" = list(),
+				)))
+	return list("activated" = activated, "clues" = clues_found)
+
+/// Binds rune_id from data/gamedata/runes.json (or catalyst "demon_ichor" for abyssal_siphon)
+/// into target_item's /datum/component/mana_infused. Over-allocation causes rupture!
+/proc/ia_artifice_bind_rune(obj/item/target_item, rune_id, mana_allocation = null, zone_id = "ironhaven", mob/living/ia_citizen/artisan = null)
 	if (!istype(target_item) || QDELETED(target_item))
 		return list("ok" = FALSE, "code" = "ITEM_NOT_FOUND", "detail" = "Target item not found.")
 	var/datum/ia_gamedata/GD = ia_gamedata()
 	var/list/rdef = GD.rune_def(rune_id)
-	if (!islist(rdef))
+	var/is_catalyst = (rune_id == "demon_ichor")
+	if (!islist(rdef) && !is_catalyst)
 		return list("ok" = FALSE, "code" = "UNKNOWN_RUNE", "detail" = "Unknown rune [rune_id].")
 
-	var/cost = isnum(rdef["mana_cost"]) ? rdef["mana_cost"] : 10
+	var/cost = is_catalyst ? 8 : (isnum(rdef["mana_cost"]) ? rdef["mana_cost"] : 10)
 	var/alloc = isnum(mana_allocation) && mana_allocation > 0 ? mana_allocation : cost
-	var/instab_weight = isnum(rdef["instability_weight"]) ? rdef["instability_weight"] : 1.0
+	var/instab_weight = is_catalyst ? 1.1 : (isnum(rdef["instability_weight"]) ? rdef["instability_weight"] : 1.0)
 
 	var/datum/component/mana_infused/MI = target_item.GetComponent(/datum/component/mana_infused)
 	if (!MI)
@@ -31,6 +78,9 @@
 	if (load_ratio > strained_max)
 		stability_state = "RUPTURED"
 		var/list/rup = MI.rupture(zone_id)
+		// Surviving a Mana Storm over-infusion rupture can awaken the secret Ley-Touched lineage!
+		if (istype(artisan) && env_radiation_ss().solar_state == ENV_SOLAR_CME_STORM)
+			ia_record_deed(artisan, "mana_storm_rupture_survived", 1)
 		return list(
 			"ok" = FALSE,
 			"code" = "RUNE_OVERALLOCATION_RUPTURE",
@@ -55,6 +105,7 @@
 			"ruptured" = TRUE,
 		)
 
+	var/list/rw_res = ia_check_runeword_resonance(target_item, artisan, zone_id)
 	return list(
 		"ok" = TRUE,
 		"rune_id" = rune_id,
@@ -62,7 +113,9 @@
 		"remaining_capacity" = MI.effective_capacity(),
 		"load_ratio" = round(load_ratio, 0.02),
 		"stability_state" = stability_state,
-		"stat_bonus" = islist(rdef["stat_bonus"]) ? rdef["stat_bonus"].Copy() : list(),
+		"stat_bonus" = islist(rdef) && islist(rdef["stat_bonus"]) ? rdef["stat_bonus"].Copy() : list(),
+		"runeword" = islist(rw_res) ? rw_res["activated"] : null,
+		"runeword_clues" = islist(rw_res) ? rw_res["clues"] : list(),
 		"ruptured" = FALSE,
 	)
 

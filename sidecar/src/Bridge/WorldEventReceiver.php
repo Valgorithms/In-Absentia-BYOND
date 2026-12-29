@@ -7,6 +7,7 @@ namespace InAbsentia\Sidecar\Bridge;
 use InAbsentia\Sidecar\Database\Uuid;
 use InAbsentia\Sidecar\Ledger\AccountService;
 use InAbsentia\Sidecar\Ledger\ContractService;
+use InAbsentia\Sidecar\Ledger\DiscoveryAndNationService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\WorldService;
 use InAbsentia\Sidecar\Realtime\WebSocketHub;
@@ -23,6 +24,7 @@ final class WorldEventReceiver
         private readonly ContractService $contracts,
         private readonly WorldService $world,
         private readonly WebSocketHub $wsHub,
+        private readonly ?DiscoveryAndNationService $nation = null,
     ) {
         if (strlen($this->webhookSecret) < Security::MIN_SECRET_LENGTH) {
             throw new \InvalidArgumentException('Webhook secret must be at least 32 characters.');
@@ -77,9 +79,17 @@ final class WorldEventReceiver
             'contract.completed' => $this->handleContractCompleted($payload, $idempotencyKey),
             'wu.mint' => $this->handleWuMint($payload, $idempotencyKey),
             'research.trial' => $this->handleResearchTrial($payload),
+            'research.discovery' => $this->handleResearchDiscovery($payload),
             'zone.sync' => $this->handleZoneSync($payload),
             'character.died', 'character.retired' => $this->handleCharacterTermination($event, $payload),
             'raid.warning', 'raid.started', 'raid.resolved' => $this->handleRaidEvent($event, $payload),
+            'legacy.species_unlocked' => $this->handleSpeciesUnlocked($payload),
+            'research.secret_discovered', 'secret.discovered' => $this->handleSecretDiscovered($payload),
+            'legacy.soul_echo', 'soul_echo.recorded' => $this->handleSoulEcho($payload),
+            'world.heirloom_awakened', 'heirloom.awakened' => $this->handleHeirloomAwakened($payload),
+            'world.great_work_completed', 'great_work.completed' => $this->handleGreatWorkCompleted($payload),
+            'world.chronicle_entry', 'chronicle.recorded', 'frontier_ring.reclaimed', 'frontier_ring.lost'
+                => $this->handleChronicleEvent($event, $payload),
             default => throw new HttpException(400, 'UNKNOWN_WORLD_EVENT', "Unsupported world event: {$event}"),
         };
 
@@ -126,6 +136,10 @@ final class WorldEventReceiver
 
         $this->contracts->upsertReadModel($payload);
         $contract = $this->contracts->getContract($contractId);
+
+        if ($event === 'contract.cancelled') {
+            $this->economy->refundContractWages($contractId);
+        }
 
         $this->wsHub->publish('character:' . $contract['owner_id'], $event, $contract);
         if (!empty($contract['zone_id'])) {
@@ -185,6 +199,9 @@ final class WorldEventReceiver
                 }
             }
         }
+
+        // Distribute any escrowed contract wages pro-rata by contributor effort
+        $wagePayouts = $this->economy->distributeContractWages($contract['id'], $normalizedContributors);
 
         // Knowledge Completion grants knowledge to both character and Account Knowledge Library
         if (($contract['type'] ?? '') === 'KNOWLEDGE_COMPLETION' && !empty($contract['target_knowledge'])) {
@@ -250,6 +267,7 @@ final class WorldEventReceiver
             'event' => 'contract.completed',
             'contract_id' => $contract['id'],
             'wu_mints' => $minted,
+            'wage_payouts' => $wagePayouts,
         ];
     }
 
@@ -324,6 +342,34 @@ final class WorldEventReceiver
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
+    private function handleResearchDiscovery(array $payload): array
+    {
+        $characterId = (string) ($payload['character_id'] ?? $payload['char_id'] ?? '');
+        $variantId = (string) ($payload['variant_id'] ?? $payload['knowledge_id'] ?? '');
+        $via = (string) ($payload['via'] ?? 'RESEARCH_CLUE');
+        if ($characterId === '' || $variantId === '') {
+            throw new HttpException(400, 'INVALID_DISCOVERY_PAYLOAD', 'character_id and variant_id are required.');
+        }
+
+        $this->accounts->recordVariantDiscovery($characterId, $variantId, $via);
+        $this->wsHub->publish('character:' . $characterId, 'research.discovery', [
+            'character_id' => $characterId,
+            'variant_id' => $variantId,
+            'via' => $via,
+        ]);
+
+        return [
+            'ok' => true,
+            'character_id' => $characterId,
+            'variant_id' => $variantId,
+            'via' => $via,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
     private function handleZoneSync(array $payload): array
     {
         $zoneId = (string) ($payload['zone_id'] ?? WorldService::DEFAULT_ZONE_ID);
@@ -362,11 +408,148 @@ final class WorldEventReceiver
         $summary = (string) ($payload['summary'] ?? "Raid event: {$event}");
         $eventId = $this->world->recordWorldEvent($zoneId, $event, $summary, $payload);
 
+        if ($event === 'raid.resolved' && $this->nation !== null) {
+            $this->nation->recordChronicle(
+                $zoneId,
+                'raid_defended',
+                'Demonspawn Raid Concluded',
+                $summary,
+                null,
+                $payload
+            );
+        }
+
         if ($zoneId !== null) {
             $this->wsHub->publish('zone:' . $zoneId, $event, $payload);
         }
         $this->wsHub->publish('world', $event, $payload);
 
         return ['ok' => true, 'event_id' => $eventId, 'event' => $event];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleSpeciesUnlocked(array $payload): array
+    {
+        $accountId = (string) ($payload['account_id'] ?? '');
+        $characterId = isset($payload['character_id']) ? (string) $payload['character_id'] : null;
+        if ($accountId === '' && $characterId !== null && $characterId !== '') {
+            $accountId = (string) $this->accounts->getCharacterRaw($characterId)['account_id'];
+        }
+        $speciesId = (string) ($payload['species_id'] ?? '');
+        if ($accountId === '' || $speciesId === '') {
+            throw new HttpException(400, 'INVALID_SPECIES_UNLOCK', 'account_id (or character_id) and species_id are required.');
+        }
+
+        $acc = $this->accounts->unlockSpecies($accountId, $speciesId);
+        $this->nation?->recordSecretDiscovery($accountId, 'species', $speciesId, $characterId, (string) ($payload['deed_id'] ?? 'DEED'));
+        $this->nation?->recordChronicle(
+            WorldService::DEFAULT_ZONE_ID,
+            'species_discovered',
+            "Lineage Awakened: {$speciesId}",
+            "Through extraordinary deeds, the hidden lineage '{$speciesId}' was awakened.",
+            $characterId,
+            $payload
+        );
+        $this->wsHub->publish('world', 'legacy.species_unlocked', $payload);
+
+        return ['ok' => true, 'account_id' => $accountId, 'species_id' => $speciesId, 'unlocked_species' => $acc['unlocked_species']];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleSecretDiscovered(array $payload): array
+    {
+        $accountId = (string) ($payload['account_id'] ?? '');
+        $characterId = isset($payload['character_id']) ? (string) $payload['character_id'] : null;
+        if ($accountId === '' && $characterId !== null && $characterId !== '') {
+            $accountId = (string) $this->accounts->getCharacterRaw($characterId)['account_id'];
+        }
+        $secretId = (string) ($payload['secret_id'] ?? '');
+        $category = (string) ($payload['secret_type'] ?? ($payload['secret_category'] ?? 'recipe'));
+        if ($accountId === '' || $secretId === '') {
+            throw new HttpException(400, 'INVALID_SECRET_DISCOVERY', 'account_id and secret_id are required.');
+        }
+
+        $this->nation?->recordSecretDiscovery($accountId, $category, $secretId, $characterId, (string) ($payload['via'] ?? 'DISCOVERY'));
+
+        return ['ok' => true, 'account_id' => $accountId, 'secret_category' => $category, 'secret_id' => $secretId];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleSoulEcho(array $payload): array
+    {
+        $accountId = (string) ($payload['account_id'] ?? '');
+        $characterId = isset($payload['character_id']) ? (string) $payload['character_id'] : null;
+        if ($accountId === '' && $characterId !== null && $characterId !== '') {
+            $accountId = (string) $this->accounts->getCharacterRaw($characterId)['account_id'];
+        }
+        if ($accountId === '') {
+            throw new HttpException(400, 'INVALID_SOUL_ECHO', 'account_id is required.');
+        }
+
+        $echoId = $this->nation?->recordSoulEcho(
+            $accountId,
+            $characterId,
+            (string) ($payload['name'] ?? ($payload['source_character_name'] ?? 'Honored Ancestor')),
+            (string) ($payload['discipline'] ?? 'smithing'),
+            (string) ($payload['bonus_type'] ?? 'efficiency_bonus'),
+            (float) ($payload['bonus_value'] ?? ($payload['bonus'] ?? 0.05)),
+            (string) ($payload['epitaph'] ?? ($payload['reason'] ?? 'Remembered in Ironhaven.'))
+        );
+
+        return ['ok' => true, 'soul_echo_id' => $echoId];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleHeirloomAwakened(array $payload): array
+    {
+        $id = $this->nation?->recordHeirloom($payload);
+        $name = (string) ($payload['name'] ?? ($payload['item_name'] ?? ($payload['item_id'] ?? 'Fabled Relic')));
+        $this->nation?->recordChronicle(
+            WorldService::DEFAULT_ZONE_ID,
+            'heirloom_awakened',
+            "Fabled Heirloom Awakened: {$name}",
+            "{$name} attained Fabled Heirloom status after generations of service.",
+            isset($payload['forged_by_character_id']) ? (string) $payload['forged_by_character_id'] : null,
+            $payload
+        );
+        $this->wsHub->publish('world', 'world.heirloom_awakened', $payload);
+
+        return ['ok' => true, 'heirloom_id' => $id];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleGreatWorkCompleted(array $payload): array
+    {
+        $gwId = (string) ($payload['great_work_id'] ?? '');
+        $this->nation?->recordChronicle(
+            WorldService::DEFAULT_ZONE_ID,
+            'great_work_completed',
+            "Great Work Completed: {$gwId}",
+            "Ironhaven completed National Great Work '{$gwId}'.",
+            null,
+            $payload
+        );
+        $this->wsHub->publish('world', 'world.great_work_completed', $payload);
+
+        return ['ok' => true, 'great_work_id' => $gwId];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function handleChronicleEvent(string $event, array $payload): array
+    {
+        $type = (string) ($payload['category'] ?? ($payload['event_type'] ?? $event));
+        $title = (string) ($payload['title'] ?? ucfirst(str_replace(['.', '_'], ' ', $event)));
+        $narrative = (string) ($payload['summary'] ?? ($payload['narrative'] ?? $title));
+        $id = $this->nation?->recordChronicle(
+            WorldService::DEFAULT_ZONE_ID,
+            $type,
+            $title,
+            $narrative,
+            isset($payload['actor_id']) ? (string) $payload['actor_id'] : null,
+            is_array($payload['metadata'] ?? null) ? $payload['metadata'] : $payload
+        );
+        $this->wsHub->publish('world', 'world.chronicle_entry', $payload);
+
+        return ['ok' => true, 'chronicle_id' => $id];
     }
 }

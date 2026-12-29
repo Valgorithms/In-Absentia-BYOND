@@ -347,5 +347,20 @@ final class TopicBridgeAndWebhookTest extends TestCase
         $zLow = $world->getZone('ironhaven');
         self::assertEqualsWithDelta(18.0, $zLow['chalice']['mana_charge'], 0.0001);
         self::assertEqualsWithDelta(0.45, $zLow['chalice']['resurrection_stability'], 0.0001);
+
+        // 6. Exact BYOND research.discovery emitted by ia_discover_variant()
+        $resDisc = $sendSigned($receiver, [
+            'event' => 'research.discovery',
+            'idempotency_key' => 'disc:' . $charId . ':iron_sword:folded',
+            'payload' => [
+                'character_id' => $charId,
+                'variant_id' => 'iron_sword:folded',
+                'via' => 'RESEARCH_CLUE',
+            ],
+        ]);
+        self::assertTrue($resDisc['ok']);
+        $discList = $accounts->getCharacterDiscoveries($charId)['variant_discoveries'];
+        self::assertCount(1, $discList);
+        self::assertSame('iron_sword:folded', $discList[0]['variant_id']);
     }
 }

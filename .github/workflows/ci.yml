@@ -17,12 +17,12 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Validate all 10 shared gamedata JSON catalogs & operational configs
+      - name: Validate all 12 shared gamedata JSON catalogs & operational configs
         run: |
           python3 - <<'PY'
           import glob, json, pathlib
           files = sorted(glob.glob("data/gamedata/*.json"))
-          assert len(files) == 10, f"Expected 10 gamedata files, found {len(files)}: {files}"
+          assert len(files) == 12, f"Expected 12 gamedata files, found {len(files)}: {files}"
           data = {}
           for path in files:
               obj = json.load(open(path, encoding="utf-8"))
@@ -33,7 +33,10 @@ jobs:
           recs = data["recipes"]["recipes"]
           res  = data["research_materials"]["research_materials"]
           blds = data["buildings"]["buildings"]
+          runes = data["runes"]["runes"]
+          spec = data["species"]["species"]
           for rid, r in recs.items():
+              assert r.get("visibility") in ("public", "secret"), f"{rid}: missing visibility"
               for m in r["materials"]:
                   assert m in mats, f"{rid}: unknown material {m}"
               for rm in r["research_materials_needed"]:
@@ -42,18 +45,38 @@ jobs:
                   if infra.get("type") == "building":
                       btype = infra["building_type"]
                       assert btype in blds, f"{rid}: unknown building {btype}"
-          for ruid, ru in data["runes"]["runes"].items():
+          for sp_id, sp in data["research_materials"]["experimental_trial_spaces"].items():
+              assert sp.get("regional_drift_keys"), f"{sp_id}: missing regional_drift_keys"
+          for ruid, ru in runes.items():
               assert ru["required_knowledge"] in recs, f"rune {ruid}: unknown knowledge"
               for m in ru["required_materials"]:
                   assert m in mats, f"rune {ruid}: unknown material {m}"
+          for rwid, rw in data["runes"].get("runewords", {}).items():
+              assert rw.get("visibility") == "secret" and rw.get("two_rune_clue")
+              for ing in rw["ingredients"]:
+                  assert ing in runes or ing in mats, f"runeword {rwid}: unknown ingredient {ing}"
           for aid, a in data["raids"]["archetypes"].items():
               for d in a["loot_drops"]:
                   assert d["material_id"] in mats, f"raid {aid}: unknown loot"
+          for tid, rit in data["species"].get("transmogrification_rituals", {}).items():
+              assert tid in spec, f"ritual {tid}: unknown species"
+              for m in rit["reagents"]:
+                  assert m in mats, f"ritual {tid}: unknown reagent {m}"
+          for ruin_id, ruin in data["ruins"]["ruins"].items():
+              for d in ruin["relic_drops"]:
+                  assert d["material_id"] in mats, f"ruin {ruin_id}: unknown relic {d['material_id']}"
+          for anom_id, anom in data["ruins"]["miasma_anomalies"].items():
+              for d in anom["rare_harvest_drops"]:
+                  assert d["material_id"] in mats, f"anomaly {anom_id}: unknown harvest {d['material_id']}"
+          for gwid, gw in data["great_works"]["great_works"].items():
+              for m in gw["materials"]:
+                  assert m in mats, f"great_work {gwid}: unknown material {m}"
+          assert data["regions"].get("procedural_frontier_rings", {}).get("start_ring") == 4
           packs = json.load(open("tools/assets/packs.json", encoding="utf-8"))
           assert packs.get("schema") == 1 and packs.get("starter_pack") in packs.get("packs", {})
           bsm = json.load(open("config/byond-server-manager.example.json", encoding="utf-8"))
           assert bsm.get("schema_version") == 1 and bsm["game"]["dme"] == "in_absentia.dme"
-          print("ALL 10 GAMEDATA CATALOGS + PACKS + LAUNCHER CONFIG: PASS")
+          print("ALL 12 GAMEDATA CATALOGS + PACKS + LAUNCHER CONFIG: PASS")
           PY
 
       - name: Install pinned BYOND (from core/tools/byond/version.json)

@@ -12,6 +12,7 @@ use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
 use InAbsentia\Sidecar\Ledger\AuditService;
 use InAbsentia\Sidecar\Ledger\ContractService;
+use InAbsentia\Sidecar\Ledger\DiscoveryAndNationService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\GovernanceService;
 use InAbsentia\Sidecar\Ledger\KnowledgeService;
@@ -49,6 +50,7 @@ final class GatewayApp
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly ?AuditService $audit = null,
         private readonly string $gatewaySecret = '',
+        private readonly ?DiscoveryAndNationService $nation = null,
     ) {
         $this->router = new Router();
         $this->registerRoutes();
@@ -161,10 +163,11 @@ final class GatewayApp
             ];
         }, requiresAuth: false);
 
-        // Shared GameData Catalogs (all 10 Phase 1-6 JSON files)
-        $r->add('GET', '/api/v1/gamedata/{catalog}', function (ServerRequestInterface $req, array $p): array {
-            $data = $this->gamedata->catalog($p['catalog']);
-            if ($data === null) {
+        // Shared GameData Catalogs (all 12 JSON files — strictly secret-redacted per authenticated account!)
+        $r->add('GET', '/api/v1/gamedata/{catalog}', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $discovered = $this->nation?->getDiscoveredSecretMap($auth['account_id']) ?? [];
+            $redacted = $this->gamedata->catalogRedacted($p['catalog'], $discovered);
+            if ($redacted === null) {
                 throw new HttpException(
                     404,
                     'UNKNOWN_CATALOG',
@@ -174,7 +177,9 @@ final class GatewayApp
 
             return [
                 'catalog' => str_replace('_', '-', strtolower($p['catalog'])),
-                'data' => $data,
+                'data' => $redacted['data'],
+                'redacted_secret_count' => $redacted['redacted_secret_count'],
+                'redacted_placeholder' => $redacted['redacted_placeholder'],
             ];
         }, requiresAuth: true);
 
@@ -258,6 +263,10 @@ final class GatewayApp
 
         $r->add('GET', '/api/v1/account/characters', function (ServerRequestInterface $req, array $p, array $auth): array {
             return ['characters' => $this->accounts->listCharacters($auth['account_id'])];
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/account/soul-echoes', function (ServerRequestInterface $req, array $p, array $auth): array {
+            return ['soul_echoes' => $this->nation?->listSoulEchoes($auth['account_id']) ?? []];
         }, requiresAuth: true);
 
         // Characters
@@ -406,6 +415,25 @@ final class GatewayApp
             return $this->accounts->transferRegion($auth['account_id'], $p['id'], $targetRegion, $this->topicClient, $this->audit);
         }, requiresAuth: true, requiresWriteScope: true);
 
+        $r->add('GET', '/api/v1/characters/{id}/standing-orders', function (ServerRequestInterface $req, array $p, array $auth): array {
+            return $this->requireNation()->getStandingOrders($auth['account_id'], $p['id']);
+        }, requiresAuth: true);
+
+        $r->add('PUT', '/api/v1/characters/{id}/standing-orders', function (ServerRequestInterface $req, array $p, array $auth): array {
+            return $this->requireNation()->setStandingOrders($auth['account_id'], $p['id'], $this->readJsonBody($req));
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/characters/{id}/equip', function (ServerRequestInterface $req, array $p, array $auth): array {
+            return $this->requireNation()->equipItem($auth['account_id'], $p['id'], $this->readJsonBody($req));
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/characters/{id}/transmogrify', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $res = $this->requireNation()->startTransmogrification($auth['account_id'], $p['id'], $this->readJsonBody($req));
+            $res['_status'] = 201;
+
+            return $res;
+        }, requiresAuth: true, requiresWriteScope: true);
+
         // Contracts
         $r->add('GET', '/api/v1/contracts', function (ServerRequestInterface $req): array {
             return ['contracts' => $this->contracts->listContracts($req->getQueryParams())];
@@ -438,6 +466,14 @@ final class GatewayApp
         $r->add('POST', '/api/v1/contracts/reclaim', function (ServerRequestInterface $req, array $p, array $auth): array {
             $b = $this->readJsonBody($req);
             $contract = $this->contracts->createReclaimContract($auth['account_id'], $b, $this->audit);
+            $contract['_status'] = 201;
+
+            return $contract;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/contracts/excavate', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+            $contract = $this->contracts->createExcavateContract($auth['account_id'], $b, $this->audit);
             $contract['_status'] = 201;
 
             return $contract;
@@ -518,19 +554,21 @@ final class GatewayApp
             ];
         }, requiresAuth: true);
 
-        // Knowledge & Research Paths
-        $r->add('GET', '/api/v1/knowledge', function (ServerRequestInterface $req): array {
+        // Knowledge & Research Paths (strictly secret-redacted per authenticated account!)
+        $r->add('GET', '/api/v1/knowledge', function (ServerRequestInterface $req, array $p, array $auth): array {
             $q = $req->getQueryParams();
             $charId = isset($q['character_id']) ? (string) $q['character_id'] : null;
+            $discovered = $this->nation?->getDiscoveredSecretMap($auth['account_id']) ?? [];
 
-            return $this->knowledge->listKnowledge($charId);
+            return $this->knowledge->listKnowledge($charId, $discovered);
         }, requiresAuth: true);
 
-        $r->add('GET', '/api/v1/knowledge/{id}', function (ServerRequestInterface $req, array $p): array {
+        $r->add('GET', '/api/v1/knowledge/{id}', function (ServerRequestInterface $req, array $p, array $auth): array {
             $q = $req->getQueryParams();
             $charId = isset($q['character_id']) ? (string) $q['character_id'] : null;
+            $discovered = $this->nation?->getDiscoveredSecretMap($auth['account_id']) ?? [];
 
-            return $this->knowledge->getKnowledge($p['id'], $charId);
+            return $this->knowledge->getKnowledge($p['id'], $charId, $discovered);
         }, requiresAuth: true);
 
         $r->add('GET', '/api/v1/knowledge/{id}/research-paths', function (ServerRequestInterface $req, array $p): array {
@@ -574,6 +612,28 @@ final class GatewayApp
 
         $r->add('GET', '/api/v1/world/zones/{id}/treasury', function (ServerRequestInterface $req, array $p): array {
             return $this->world->getZoneTreasury($p['id']);
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/world/zones/{id}/armory', function (ServerRequestInterface $req, array $p): array {
+            return $this->requireNation()->getZoneArmory($p['id']);
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/world/zones/{id}/armory', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $res = $this->requireNation()->donateToArmory($auth['account_id'], $p['id'], $this->readJsonBody($req));
+            $res['_status'] = 201;
+
+            return $res;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('GET', '/api/v1/world/zones/{id}/ruins', function (ServerRequestInterface $req, array $p): array {
+            return $this->requireNation()->listZoneRuins($p['id']);
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/world/zones/{id}/anomalies', function (ServerRequestInterface $req, array $p): array {
+            $q = $req->getQueryParams();
+            $charId = isset($q['character_id']) ? (string) $q['character_id'] : null;
+
+            return $this->requireNation()->listZoneAnomalies($p['id'], $charId);
         }, requiresAuth: true);
 
         $r->add('GET', '/api/v1/world/events', function (ServerRequestInterface $req): array {
@@ -653,6 +713,62 @@ final class GatewayApp
 
         $r->add('GET', '/api/v1/world/regions', function (): array {
             return ['regions' => $this->world->listRegions()];
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/world/heirlooms', function (): array {
+            return ['heirlooms' => $this->requireNation()->listHeirlooms()];
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/world/great-works', function (): array {
+            return ['great_works' => $this->requireNation()->listGreatWorks()];
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/world/great-works/{id}/fund', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+
+            return $this->requireNation()->fundGreatWork(
+                $auth['account_id'],
+                $p['id'],
+                (string) ($b['character_id'] ?? ''),
+                (string) ($b['zone_id'] ?? 'ironhaven'),
+                (float) ($b['amount_wu'] ?? 0),
+            );
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/world/great-works/{id}/contribute', function (ServerRequestInterface $req, array $p, array $auth): array {
+            return $this->requireNation()->contributeGreatWork($auth['account_id'], $p['id'], $this->readJsonBody($req));
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('GET', '/api/v1/world/frontier-rings', function (): array {
+            return ['rings' => $this->requireNation()->listFrontierRings()];
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/world/frontier-rings', function (ServerRequestInterface $req): array {
+            $b = $this->readOptionalJsonBody($req);
+            $ringNum = isset($b['ring_number']) && is_numeric($b['ring_number']) ? (int) $b['ring_number'] : null;
+            $charId = isset($b['character_id']) ? (string) $b['character_id'] : null;
+            $res = $this->requireNation()->generateFrontierRing($ringNum, $charId);
+            $res['_status'] = !empty($res['created']) ? 201 : 200;
+
+            return $res;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('GET', '/api/v1/world/chronicle', function (ServerRequestInterface $req): array {
+            return ['entries' => $this->requireNation()->listChronicle($req->getQueryParams())];
+        }, requiresAuth: true);
+
+        $r->add('GET', '/api/v1/world/chronicle.md', function (ServerRequestInterface $req): ResponseInterface {
+            $md = $this->requireNation()->renderChronicleMarkdown($req->getQueryParams());
+
+            return new Response(
+                200,
+                [
+                    'Content-Type' => 'text/markdown; charset=utf-8',
+                    'Cache-Control' => 'no-store',
+                    'Content-Length' => (string) strlen($md),
+                ],
+                $md
+            );
         }, requiresAuth: true);
 
         // Audit Trail
@@ -790,6 +906,32 @@ final class GatewayApp
             return ['history' => $this->economy->getMarketHistory($limit)];
         }, requiresAuth: true);
 
+        $r->add('GET', '/api/v1/market/commissions', function (ServerRequestInterface $req): array {
+            $q = $req->getQueryParams();
+            $status = isset($q['status']) ? (string) $q['status'] : 'open';
+            $itemType = isset($q['item_type']) ? (string) $q['item_type'] : null;
+
+            return ['commissions' => $this->economy->listCommissions($status, $itemType)];
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/market/commissions', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $res = $this->economy->createCommission($auth['account_id'], $this->readJsonBody($req));
+            $res['_status'] = 201;
+
+            return $res;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/market/commissions/{id}/fulfill', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+
+            return $this->economy->fulfillCommission(
+                $auth['account_id'],
+                $p['id'],
+                (string) ($b['character_id'] ?? ''),
+                (string) ($b['item_id'] ?? ''),
+            );
+        }, requiresAuth: true, requiresWriteScope: true);
+
         $r->add('POST', '/api/v1/transfers', function (ServerRequestInterface $req, array $p, array $auth): array {
             $b = $this->readJsonBody($req);
             $res = $this->economy->transferWu(
@@ -829,6 +971,67 @@ final class GatewayApp
                 $p['id'],
                 (string) ($b['character_id'] ?? ''),
                 (string) ($b['candidate_id'] ?? ($b['candidate_character_id'] ?? '')),
+            );
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/governance/elections/{id}/nominate', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+
+            return $this->governance->nominateCandidate($auth['account_id'], $p['id'], (string) ($b['character_id'] ?? ''));
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/governance/elections/{id}/close', function (ServerRequestInterface $req, array $p): array {
+            $providedSecret = $req->getHeaderLine('X-Gateway-Secret');
+            $secretValid = $this->gatewaySecret !== '' && Security::tokensEqual($providedSecret, $this->gatewaySecret);
+            if (!$secretValid) {
+                $auth = $this->authenticate($req);
+                if ($auth === null) {
+                    throw new HttpException(401, 'UNAUTHORIZED', 'Admin X-Gateway-Secret or authenticated zone office holder is required.');
+                }
+                if (!in_array('write', $auth['scopes'], true)) {
+                    throw new HttpException(403, 'INSUFFICIENT_SCOPE', 'Write scope is required.');
+                }
+                $b = $this->readOptionalJsonBody($req);
+                $charId = (string) ($b['character_id'] ?? '');
+                $isHolder = false;
+                foreach ($this->governance->listOffices() as $off) {
+                    if ($charId !== '' && ($off['holder_id'] ?? null) === $charId) {
+                        $this->accounts->assertCharacterOwnedBy($charId, $auth['account_id']);
+                        $isHolder = true;
+                        break;
+                    }
+                }
+                if (!$isHolder) {
+                    throw new HttpException(403, 'FORBIDDEN', 'Only gateway admin secret or an active office holder may close elections.');
+                }
+            }
+
+            return $this->governance->closeElection($p['id'], $this->nation);
+        }, requiresAuth: false);
+
+        $r->add('GET', '/api/v1/governance/bounties', function (ServerRequestInterface $req): array {
+            $q = $req->getQueryParams();
+            $zoneId = isset($q['zone_id']) ? (string) $q['zone_id'] : null;
+            $status = isset($q['status']) ? (string) $q['status'] : 'open';
+
+            return ['bounties' => $this->governance->listBounties($zoneId, $status)];
+        }, requiresAuth: true);
+
+        $r->add('POST', '/api/v1/governance/bounties', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $res = $this->governance->createBounty($auth['account_id'], $this->readJsonBody($req));
+            $res['_status'] = 201;
+
+            return $res;
+        }, requiresAuth: true, requiresWriteScope: true);
+
+        $r->add('POST', '/api/v1/governance/bounties/{id}/claim', function (ServerRequestInterface $req, array $p, array $auth): array {
+            $b = $this->readJsonBody($req);
+
+            return $this->governance->claimBounty(
+                $auth['account_id'],
+                $p['id'],
+                (string) ($b['character_id'] ?? ''),
+                is_array($b['evidence'] ?? null) ? $b['evidence'] : [],
             );
         }, requiresAuth: true, requiresWriteScope: true);
 
@@ -976,6 +1179,15 @@ final class GatewayApp
         }
 
         return is_array($decoded) ? $decoded : [];
+    }
+
+    private function requireNation(): DiscoveryAndNationService
+    {
+        if ($this->nation === null) {
+            throw new HttpException(503, 'NATION_SERVICE_UNAVAILABLE', 'Discovery & Nation service is not configured.');
+        }
+
+        return $this->nation;
     }
 
     /**

@@ -12,6 +12,7 @@
     "material_research:iron_metallurgy": {
       "id": "material_research:iron_metallurgy",
       "name": "Iron Metallurgy Notes",
+      "visibility": "public",
       "category": "material_research",
       "discipline": "smithing",
       "tier": 1,
@@ -24,6 +25,7 @@
     "technique_research:casting": {
       "id": "technique_research:casting",
       "name": "Casting Technique Folio",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 1,
@@ -36,6 +38,7 @@
     "technique_research:hilting": {
       "id": "technique_research:hilting",
       "name": "Hilting & Tang Notes",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 1,
@@ -48,6 +51,7 @@
     "technique_research:fold_forging": {
       "id": "technique_research:fold_forging",
       "name": "Fold-Forging Treatise",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 2,
@@ -60,6 +64,7 @@
     "technique_research:edge_geometry": {
       "id": "technique_research:edge_geometry",
       "name": "Edge Geometry Diagrams",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 2,
@@ -72,6 +77,7 @@
     "technique_research:quenching": {
       "id": "technique_research:quenching",
       "name": "Quenching Study",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 2,
@@ -84,6 +90,7 @@
     "technique_research:tempering": {
       "id": "technique_research:tempering",
       "name": "Tempering Charts",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "smithing",
       "tier": 2,
@@ -96,6 +103,7 @@
     "material_research:mithril_crystallography": {
       "id": "material_research:mithril_crystallography",
       "name": "Mithril Crystallography Codex",
+      "visibility": "public",
       "category": "material_research",
       "discipline": "arcanism",
       "tier": 3,
@@ -108,6 +116,7 @@
     "technique_research:apothecary": {
       "id": "technique_research:apothecary",
       "name": "Apothecary Distillation Monograph",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "apothecary",
       "tier": 1,
@@ -120,6 +129,7 @@
     "technique_research:wainwright": {
       "id": "technique_research:wainwright",
       "name": "Wainwright Axle & Joinery Plans",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "carpentry",
       "tier": 2,
@@ -132,6 +142,7 @@
     "technique_research:rune_binding": {
       "id": "technique_research:rune_binding",
       "name": "Rune-Binding Primer",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "arcanism",
       "tier": 2,
@@ -144,6 +155,7 @@
     "technique_research:mentorship": {
       "id": "technique_research:mentorship",
       "name": "Guild Pedagogy Notes",
+      "visibility": "public",
       "category": "technique_research",
       "discipline": "civic",
       "tier": 1,
@@ -152,6 +164,45 @@
       "max_stack": 100,
       "tradeable": true,
       "description": "Structured apprenticeship curricula accelerating formal Knowledge transfer between citizens."
+    },
+    "lost_research:first_age_metallurgy": {
+      "id": "lost_research:first_age_metallurgy",
+      "name": "First-Age Metallurgy Fragments",
+      "visibility": "secret",
+      "category": "lost_research",
+      "discipline": "smithing",
+      "tier": 3,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 50,
+      "tradeable": true,
+      "description": "Recovered pre-Miasma smelting inscriptions describing ley-quenched and ichor-folded alloy lattices."
+    },
+    "lost_research:soul_weaving": {
+      "id": "lost_research:soul_weaving",
+      "name": "Soul-Weaving Foliation",
+      "visibility": "secret",
+      "category": "lost_research",
+      "discipline": "apothecary",
+      "tier": 3,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 50,
+      "tradeable": true,
+      "description": "Forbidden Guild Mage notes on vital resonance, Elder longevity draughts, and lineage transmogrification."
+    },
+    "lost_research:aether_hydraulics": {
+      "id": "lost_research:aether_hydraulics",
+      "name": "Aether Hydraulics Schematics",
+      "visibility": "secret",
+      "category": "lost_research",
+      "discipline": "arcanism",
+      "tier": 3,
+      "weight": 0.1,
+      "stackable": true,
+      "max_stack": 50,
+      "tradeable": true,
+      "description": "First-Age pressurized mana-conduit engineering used for recoil-warded bastions and national conduits."
     }
   },
   "deconstruction_drop_tables": {
@@ -298,6 +349,97 @@
           "max_qty": 1
         }
       ]
+    },
+    "relic_artifact_shard": {
+      "discipline": "smithing",
+      "effort_per_cycle": 50,
+      "required_workstation": "analysis_bench",
+      "variant_clues": [
+        "iron_sword:ichor_folded",
+        "mithril_blade:ley_quenched"
+      ],
+      "drops": [
+        {
+          "research_material_id": "lost_research:first_age_metallurgy",
+          "base_chance": 0.65,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "material_research:mithril_crystallography",
+          "base_chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "relic_corroded_astrolabe": {
+      "discipline": "arcanism",
+      "effort_per_cycle": 60,
+      "required_workstation": "analysis_bench",
+      "variant_clues": [
+        "warded_bastion_wall:runed"
+      ],
+      "drops": [
+        {
+          "research_material_id": "lost_research:aether_hydraulics",
+          "base_chance": 0.70,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "research_material_id": "technique_research:rune_binding",
+          "base_chance": 0.40,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "relic_abyssal_crucible": {
+      "discipline": "smithing",
+      "effort_per_cycle": 65,
+      "required_workstation": "analysis_bench",
+      "variant_clues": [
+        "iron_sword:ichor_folded",
+        "mithril_blade:ley_quenched"
+      ],
+      "drops": [
+        {
+          "research_material_id": "lost_research:first_age_metallurgy",
+          "base_chance": 0.75,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "research_material_id": "lost_research:aether_hydraulics",
+          "base_chance": 0.30,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
+    },
+    "relic_sealed_codex": {
+      "discipline": "apothecary",
+      "effort_per_cycle": 70,
+      "required_workstation": "analysis_bench",
+      "variant_clues": [
+        "elixir_of_longevity:distilled",
+        "ember_loaf:warded"
+      ],
+      "drops": [
+        {
+          "research_material_id": "lost_research:soul_weaving",
+          "base_chance": 0.75,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "research_material_id": "technique_research:apothecary",
+          "base_chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ]
     }
   },
   "passive_drop_relevance": {
@@ -384,6 +526,13 @@
         "base_passive_chance": 0.02,
         "relevance": 0.9
       }
+    ],
+    "gathering": [
+      {
+        "research_material_id": "material_research:iron_metallurgy",
+        "base_passive_chance": 0.01,
+        "relevance": 0.45
+      }
     ]
   },
   "experimental_trial_spaces": {
@@ -402,6 +551,10 @@
         "coal": 1
       },
       "effort_per_trial": 25,
+      "regional_drift_keys": [
+        "quench_medium",
+        "flux_ratio"
+      ],
       "parameter_options": {
         "temperature": ["low", "medium", "high", "white_hot"],
         "technique": ["cast", "single_forge", "fold_weld", "cold_hammer"],
@@ -480,6 +633,9 @@
         "coal": 1
       },
       "effort_per_trial": 20,
+      "regional_drift_keys": [
+        "soak_duration"
+      ],
       "parameter_options": {
         "temperature": ["low", "straw", "violet", "white_hot"],
         "technique": ["cast", "forge_and_draw", "cold_hammer"],
@@ -553,6 +709,10 @@
         "mana_crystal": 1
       },
       "effort_per_trial": 35,
+      "regional_drift_keys": [
+        "ambient_phase",
+        "resonance_tuning"
+      ],
       "parameter_options": {
         "resonance_tuning": ["damped", "harmonic", "overdriven"],
         "flux_catalyst": ["none", "standard_flux", "refined_flux"],
@@ -610,6 +770,10 @@
         "refined_flux": 1
       },
       "effort_per_trial": 30,
+      "regional_drift_keys": [
+        "channel_geometry",
+        "infusion_rate"
+      ],
       "parameter_options": {
         "etching_depth": ["shallow", "balanced", "deep"],
         "channel_geometry": ["spiral", "lattice", "radial"],
@@ -664,6 +828,9 @@
         "oil": 1
       },
       "effort_per_trial": 18,
+      "regional_drift_keys": [
+        "carrier"
+      ],
       "parameter_options": {
         "steep_heat": ["cold", "simmer", "boil"],
         "carrier": ["water", "oil", "mana_brine"],

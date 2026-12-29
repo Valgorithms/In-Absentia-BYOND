@@ -8,6 +8,7 @@ use InAbsentia\Sidecar\Database\DatabaseFactory;
 use InAbsentia\Sidecar\Database\MigrationRunner;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
+use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\WorldService;
 use InAbsentia\Sidecar\Security\HttpException;
 use InAbsentia\Sidecar\Security\TokenService;
@@ -19,6 +20,7 @@ final class AccountAndLegacyTest extends TestCase
     private const GW_SECRET = 'gateway-test-secret-0123456789abcdef012345';
 
     private AccountService $accounts;
+    private EconomyService $economy;
     private TokenService $tokens;
     private string $zoneId;
 
@@ -29,6 +31,7 @@ final class AccountAndLegacyTest extends TestCase
         $gamedata = new GameDataLoader(dirname(__DIR__, 2) . '/data/gamedata');
         $this->tokens = new TokenService(self::JWT_SECRET);
         $this->accounts = new AccountService($pdo, $this->tokens, $gamedata, self::GW_SECRET);
+        $this->economy = new EconomyService($pdo, $this->accounts, null, null, $gamedata);
         $this->zoneId = (new WorldService($pdo, $gamedata))->seedDefaultWorldIfEmpty();
     }
 
@@ -97,13 +100,14 @@ final class AccountAndLegacyTest extends TestCase
             self::assertSame('INSUFFICIENT_SKILLPOINTS', $e->errorCode);
         }
 
-        // Character 1 discovers iron_sword:folded and builds expertise, then retires
+        // Character 1 discovers iron_sword:folded, earns >= 120 WU + expertise, then retires
         $this->accounts->grantCharacterKnowledge('iron_sword:folded', $c1['id'], 'RESEARCH', $accountId);
-        $this->accounts->addCharacterExpertise($c1['id'], 'smithing', 75.0);
+        $this->accounts->addCharacterExpertise($c1['id'], 'smithing', 120.0);
+        $this->economy->mintContractWu('vet-wu-1', '00000000-0000-4000-8000-000000000120', $c1['id'], $this->zoneId, 240.0);
 
         $retire = $this->accounts->retireOrKillCharacter($c1['id'], 'retired', $accountId);
         self::assertSame('retired', $retire['status']);
-        self::assertGreaterThanOrEqual(3, $retire['skillpoints_earned']);
+        self::assertGreaterThanOrEqual(2, $retire['skillpoints_earned']);
         self::assertGreaterThan(0, $retire['prestige_earned']);
         self::assertContains('iron_sword:folded', $retire['knowledge_archived']);
 

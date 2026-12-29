@@ -16,7 +16,8 @@
       "variants": [
         "iron_sword:cast",
         "iron_sword:folded",
-        "iron_sword:tempered"
+        "iron_sword:tempered",
+        "iron_sword:ichor_folded"
       ],
       "description": "Abstract parent knowledge for iron blades. Players learn and craft specific variants."
     },
@@ -61,7 +62,8 @@
       "name": "Mithril Blade",
       "discipline": "smithing",
       "variants": [
-        "mithril_blade:folded"
+        "mithril_blade:folded",
+        "mithril_blade:ley_quenched"
       ],
       "description": "High-tier arcane metallurgy for forging resonant mithril weaponry."
     },
@@ -109,6 +111,87 @@
         "teach_knowledge:mentor"
       ],
       "description": "Cooperative apprenticeship contract allowing a master to formally teach known variants to an apprentice."
+    },
+    "gather_resources": {
+      "id": "gather_resources",
+      "name": "Resource Gathering",
+      "discipline": "gathering",
+      "variants": [
+        "gather_iron_ore:mine",
+        "gather_coal:mine",
+        "gather_stone:quarry",
+        "gather_timber:fell",
+        "gather_wild_herbs:forage",
+        "gather_grain:harvest",
+        "gather_mana_crystal:attune",
+        "gather_mithril_ore:deep_mine"
+      ],
+      "description": "Foundational mining, quarrying, forestry, foraging, harvesting, and crystal attunement contracts."
+    },
+    "refined_intermediates": {
+      "id": "refined_intermediates",
+      "name": "Refined Intermediates",
+      "discipline": "smithing",
+      "variants": [
+        "mithril_ingot:smelt",
+        "refined_flux:refine",
+        "leather_strip:tan",
+        "wood_handle:carve"
+      ],
+      "description": "Refining ores, reagents, hides, and timber into craftable stock components."
+    },
+    "artisan_tools": {
+      "id": "artisan_tools",
+      "name": "Artisan Tools & Ward Gear",
+      "discipline": "smithing",
+      "variants": [
+        "smith_hammer:forged",
+        "arcane_focus:attuned",
+        "mason_trowel:forged",
+        "ward_lantern:crafted"
+      ],
+      "description": "Durable equipped tools, foci, and ward lanterns accelerating production and settlement defense."
+    },
+    "civic_construction": {
+      "id": "civic_construction",
+      "name": "Civic Construction",
+      "discipline": "masonry",
+      "variants": [
+        "build_basic_forge:construct",
+        "build_advanced_forge:construct",
+        "build_housing_cottage:construct",
+        "build_guild_sanctum:construct",
+        "build_analysis_bench:construct",
+        "build_wall_segment:construct"
+      ],
+      "description": "Cooperative construction contracts that erect functional settlement buildings and ramparts."
+    },
+    "warded_bastion_wall": {
+      "id": "warded_bastion_wall",
+      "name": "Warded Bastion Wall",
+      "discipline": "masonry",
+      "variants": [
+        "warded_bastion_wall:runed"
+      ],
+      "description": "Syncretic masonry and arcanism fortification that recoils damage onto Demonspawn."
+    },
+    "ember_loaf": {
+      "id": "ember_loaf",
+      "name": "Warded Ember Loaf",
+      "discipline": "cooking",
+      "variants": [
+        "ember_loaf:warded"
+      ],
+      "description": "Syncretic culinary and apothecary ration fortifying both stamina and Miasma ward resistance."
+    },
+    "elixir_of_longevity": {
+      "id": "elixir_of_longevity",
+      "name": "Elixir of Longevity",
+      "discipline": "apothecary",
+      "variants": [
+        "elixir_of_longevity:distilled"
+      ],
+      "description": "Lost soul-weaving draught extending the active years of a mortal Elder."
     }
   },
   "recipes": {
@@ -116,6 +199,7 @@
       "id": "iron_sword:cast",
       "parent_knowledge": "iron_sword",
       "name": "Cast Iron Blade",
+      "visibility": "public",
       "technique": "cast_and_grind",
       "discipline": "smithing",
       "contract_type": "CRAFT",
@@ -180,6 +264,7 @@
       "id": "iron_sword:folded",
       "parent_knowledge": "iron_sword",
       "name": "Folded Iron Blade",
+      "visibility": "public",
       "technique": "fold_and_quench",
       "discipline": "smithing",
       "contract_type": "CRAFT",
@@ -252,6 +337,7 @@
       "id": "iron_sword:tempered",
       "parent_knowledge": "iron_sword",
       "name": "Tempered Iron Blade",
+      "visibility": "public",
       "technique": "forge_and_temper",
       "discipline": "smithing",
       "contract_type": "CRAFT",
@@ -322,6 +408,7 @@
       "id": "iron_ingot:smelt",
       "parent_knowledge": "iron_ingot",
       "name": "Smelt Iron Ingot",
+      "visibility": "public",
       "technique": "bloomery_smelting",
       "discipline": "smithing",
       "contract_type": "CRAFT",
@@ -381,6 +468,7 @@
       "id": "stone_wall_repair:basic",
       "parent_knowledge": "stone_wall_repair",
       "name": "Repair Stone Wall",
+      "visibility": "public",
       "technique": "dressed_masonry",
       "discipline": "masonry",
       "contract_type": "REPAIR",
@@ -429,6 +517,7 @@
       "id": "chalice_refill:channel",
       "parent_knowledge": "chalice_refill",
       "name": "Channel Town Hall Chalice",
+      "visibility": "public",
       "technique": "civic_mana_channeling",
       "discipline": "arcanism",
       "contract_type": "CHANNEL_CHALICE",
@@ -481,6 +570,7 @@
       "id": "guild_ward_pylon:basic",
       "parent_knowledge": "guild_ward_pylon",
       "name": "Erect Guild Ward Pylon",
+      "visibility": "public",
       "technique": "ward_anchoring",
       "discipline": "arcanism",
       "contract_type": "RECLAIM_TERRITORY",
@@ -543,6 +633,7 @@
       "id": "mithril_blade:folded",
       "parent_knowledge": "mithril_blade",
       "name": "Folded Mithril Blade",
+      "visibility": "public",
       "technique": "crystalline_fold_forging",
       "discipline": "smithing",
       "contract_type": "CRAFT",
@@ -619,6 +710,7 @@
       "id": "vigor_tonic:brew",
       "parent_knowledge": "vigor_tonic",
       "name": "Brew Vigor Tonic",
+      "visibility": "public",
       "technique": "herbal_decoction",
       "discipline": "apothecary",
       "contract_type": "CRAFT",
@@ -677,6 +769,7 @@
       "id": "hearth_bread:bake",
       "parent_knowledge": "hearth_bread",
       "name": "Bake Hearth Bread",
+      "visibility": "public",
       "technique": "stone_oven_baking",
       "discipline": "cooking",
       "contract_type": "CRAFT",
@@ -727,6 +820,7 @@
       "id": "supply_wagon:build",
       "parent_knowledge": "supply_wagon",
       "name": "Build Supply Wagon",
+      "visibility": "public",
       "technique": "joinery_and_axles",
       "discipline": "carpentry",
       "contract_type": "CRAFT",
@@ -789,6 +883,7 @@
       "id": "artifice_rune:bind",
       "parent_knowledge": "artifice_rune",
       "name": "Bind Artificing Rune",
+      "visibility": "public",
       "technique": "arcane_rune_etching",
       "discipline": "arcanism",
       "contract_type": "ARTIFICE_RUNE",
@@ -856,6 +951,7 @@
       "id": "teach_knowledge:mentor",
       "parent_knowledge": "teach_knowledge",
       "name": "Mentor Knowledge Variant",
+      "visibility": "public",
       "technique": "formal_apprenticeship",
       "discipline": "civic",
       "contract_type": "TEACH_KNOWLEDGE",
@@ -897,6 +993,1493 @@
         "item_id": "teach_knowledge",
         "variant": "mentor",
         "quantity": 1
+      }
+    },
+    "gather_iron_ore:mine": {
+      "id": "gather_iron_ore:mine",
+      "parent_knowledge": "gather_resources",
+      "name": "Mine Iron Ore",
+      "visibility": "public",
+      "technique": "vein_extraction",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 6,
+        "dex": 5,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 35,
+      "base_drain": 0.9,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 10,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "iron_ore",
+        "variant": "mine",
+        "quantity": 4
+      }
+    },
+    "gather_coal:mine": {
+      "id": "gather_coal:mine",
+      "parent_knowledge": "gather_resources",
+      "name": "Mine Coal Seam",
+      "visibility": "public",
+      "technique": "seam_extraction",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 6,
+        "dex": 5,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 30,
+      "base_drain": 0.85,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 8,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "coal",
+        "variant": "mine",
+        "quantity": 5
+      }
+    },
+    "gather_stone:quarry": {
+      "id": "gather_stone:quarry",
+      "parent_knowledge": "gather_resources",
+      "name": "Quarry Stone Blocks",
+      "visibility": "public",
+      "technique": "wedge_quarrying",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 7,
+        "dex": 5,
+        "con": 7,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 40,
+      "base_drain": 1.0,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 10,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "stone_block",
+        "variant": "quarry",
+        "quantity": 4
+      }
+    },
+    "gather_timber:fell": {
+      "id": "gather_timber:fell",
+      "parent_knowledge": "gather_resources",
+      "name": "Fell Frontier Timber",
+      "visibility": "public",
+      "technique": "forestry_felling",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 6,
+        "dex": 5,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 32,
+      "base_drain": 0.85,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 9,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "oak",
+        "variant": "fell",
+        "quantity": 4,
+        "bonus_items": {
+          "ash": 2
+        }
+      }
+    },
+    "gather_wild_herbs:forage": {
+      "id": "gather_wild_herbs:forage",
+      "parent_knowledge": "gather_resources",
+      "name": "Forage Wild Herbs",
+      "visibility": "public",
+      "technique": "botanical_foraging",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 5,
+        "int": 5,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 28,
+      "base_drain": 0.75,
+      "relevant_stat": "wis",
+      "reference_value": 10,
+      "difficulty": 9,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "wild_herbs",
+        "variant": "forage",
+        "quantity": 4
+      }
+    },
+    "gather_grain:harvest": {
+      "id": "gather_grain:harvest",
+      "parent_knowledge": "gather_resources",
+      "name": "Harvest Hearth Grain",
+      "visibility": "public",
+      "technique": "terrace_harvest",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 5,
+        "con": 5,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 25,
+      "base_drain": 0.7,
+      "relevant_stat": "con",
+      "reference_value": 10,
+      "difficulty": 7,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "grain",
+        "variant": "harvest",
+        "quantity": 6
+      }
+    },
+    "gather_mana_crystal:attune": {
+      "id": "gather_mana_crystal:attune",
+      "parent_knowledge": "gather_resources",
+      "name": "Attune Mana Crystals",
+      "visibility": "public",
+      "technique": "ley_fracture_attunement",
+      "discipline": "arcanism",
+      "contract_type": "GATHER",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 6,
+        "int": 7,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 48,
+      "base_drain": 0.95,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 18,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "mana_pool",
+          "min_level": 20
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "mana_crystal",
+        "variant": "attune",
+        "quantity": 2
+      }
+    },
+    "gather_mithril_ore:deep_mine": {
+      "id": "gather_mithril_ore:deep_mine",
+      "parent_knowledge": "gather_resources",
+      "name": "Deep-Mine Mithril Ore",
+      "visibility": "public",
+      "technique": "deep_vein_extraction",
+      "discipline": "gathering",
+      "contract_type": "GATHER",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "required_regions": [
+        "ashen_frontier",
+        "mithril_deep"
+      ],
+      "stat_mins": {
+        "str": 10,
+        "dex": 7,
+        "con": 9,
+        "int": 6,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 85,
+      "base_drain": 1.3,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 34,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {},
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {
+        "material_research:mithril_crystallography": 1
+      },
+      "skillpoint_cost": 3,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "mithril_ore",
+        "variant": "deep_mine",
+        "quantity": 2
+      }
+    },
+    "mithril_ingot:smelt": {
+      "id": "mithril_ingot:smelt",
+      "parent_knowledge": "refined_intermediates",
+      "name": "Smelt Mithril Ingot",
+      "visibility": "public",
+      "technique": "arcane_crucible_smelting",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 10,
+        "dex": 8,
+        "con": 8,
+        "int": 9,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 95,
+      "base_drain": 1.25,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 38,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "mithril_ore": 2,
+        "refined_flux": 1,
+        "coal": 2
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "advanced_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "smelter",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:mithril_crystallography": 2
+      },
+      "skillpoint_cost": 4,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "mithril_ingot",
+        "variant": "smelt",
+        "quantity": 2
+      }
+    },
+    "refined_flux:refine": {
+      "id": "refined_flux:refine",
+      "parent_knowledge": "refined_intermediates",
+      "name": "Refine Arcane Flux",
+      "visibility": "public",
+      "technique": "alchemical_calcination",
+      "discipline": "apothecary",
+      "contract_type": "CRAFT",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 5,
+        "int": 8,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 50,
+      "base_drain": 0.9,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 20,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "flux": 2,
+        "mana_crystal": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "analysis_bench",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "analysis_bench",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:apothecary": 1
+      },
+      "skillpoint_cost": 2,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "refined_flux",
+        "variant": "refine",
+        "quantity": 2
+      }
+    },
+    "leather_strip:tan": {
+      "id": "leather_strip:tan",
+      "parent_knowledge": "refined_intermediates",
+      "name": "Tan Leather Strips",
+      "visibility": "public",
+      "technique": "oil_tanning",
+      "discipline": "carpentry",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 5,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 30,
+      "base_drain": 0.8,
+      "relevant_stat": "dex",
+      "reference_value": 10,
+      "difficulty": 9,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "raw_hide": 1,
+        "oil": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "housing_cottage",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "leather_strip",
+        "variant": "tan",
+        "quantity": 3
+      }
+    },
+    "wood_handle:carve": {
+      "id": "wood_handle:carve",
+      "parent_knowledge": "refined_intermediates",
+      "name": "Carve Wood Handle",
+      "visibility": "public",
+      "technique": "spoke_shaving",
+      "discipline": "carpentry",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 5,
+        "dex": 6,
+        "con": 5,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 25,
+      "base_drain": 0.75,
+      "relevant_stat": "dex",
+      "reference_value": 10,
+      "difficulty": 8,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "ash": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "item",
+        "item_id": "wood_handle",
+        "variant": "carve",
+        "quantity": 2
+      }
+    },
+    "smith_hammer:forged": {
+      "id": "smith_hammer:forged",
+      "parent_knowledge": "artisan_tools",
+      "name": "Forge Smith's Hammer",
+      "visibility": "public",
+      "technique": "tool_forging",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 8,
+        "dex": 6,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 70,
+      "base_drain": 1.0,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 16,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "iron_ingot": 2,
+        "wood_handle": 1,
+        "leather_strip": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 2,
+        "technique_research:hilting": 1
+      },
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "equipment",
+        "item_id": "smith_hammer",
+        "variant": "forged",
+        "quantity": 1
+      }
+    },
+    "arcane_focus:attuned": {
+      "id": "arcane_focus:attuned",
+      "parent_knowledge": "artisan_tools",
+      "name": "Attune Arcane Focus",
+      "visibility": "public",
+      "technique": "conduit_winding",
+      "discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 5,
+        "dex": 7,
+        "con": 5,
+        "int": 9,
+        "wis": 8,
+        "cha": 5
+      },
+      "base_effort": 85,
+      "base_drain": 1.05,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 24,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "copper": 2,
+        "mana_crystal": 2,
+        "oak": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "guild_sanctum",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "artificing_table",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:rune_binding": 1
+      },
+      "skillpoint_cost": 2,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "equipment",
+        "item_id": "arcane_focus",
+        "variant": "attuned",
+        "quantity": 1
+      }
+    },
+    "mason_trowel:forged": {
+      "id": "mason_trowel:forged",
+      "parent_knowledge": "artisan_tools",
+      "name": "Forge Mason's Trowel",
+      "visibility": "public",
+      "technique": "blade_shaping",
+      "discipline": "smithing",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 7,
+        "dex": 6,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 55,
+      "base_drain": 0.9,
+      "relevant_stat": "dex",
+      "reference_value": 10,
+      "difficulty": 14,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "iron_ingot": 1,
+        "wood_handle": 1
+      },
+      "startup_cost": {
+        "coal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "equipment",
+        "item_id": "mason_trowel",
+        "variant": "forged",
+        "quantity": 1
+      }
+    },
+    "ward_lantern:crafted": {
+      "id": "ward_lantern:crafted",
+      "parent_knowledge": "artisan_tools",
+      "name": "Craft Ward Lantern",
+      "visibility": "public",
+      "technique": "ward_housing_assembly",
+      "discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "stat_mins": {
+        "str": 6,
+        "dex": 7,
+        "con": 6,
+        "int": 8,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 90,
+      "base_drain": 1.0,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 22,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "copper": 2,
+        "iron_ingot": 1,
+        "mana_crystal": 1,
+        "oil": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "basic_forge",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:casting": 1
+      },
+      "skillpoint_cost": 2,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "equipment",
+        "item_id": "ward_lantern",
+        "variant": "crafted",
+        "quantity": 1
+      }
+    },
+    "build_basic_forge:construct": {
+      "id": "build_basic_forge:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Basic Forge",
+      "visibility": "public",
+      "technique": "hearth_masonry",
+      "discipline": "masonry",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 8,
+        "dex": 6,
+        "con": 7,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 180,
+      "base_drain": 1.2,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 18,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "stone_block": 12,
+        "oak": 6,
+        "iron_ingot": 4
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "building",
+        "building_type": "basic_forge",
+        "quantity": 1
+      }
+    },
+    "build_advanced_forge:construct": {
+      "id": "build_advanced_forge:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Advanced Forge",
+      "visibility": "public",
+      "technique": "twin_bellows_masonry",
+      "discipline": "masonry",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 10,
+        "dex": 7,
+        "con": 8,
+        "int": 7,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 320,
+      "base_drain": 1.4,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 32,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "stone_block": 24,
+        "oak": 10,
+        "iron_ingot": 12,
+        "copper": 4,
+        "flux": 4
+      },
+      "startup_cost": {
+        "coal": 2
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "material_research:iron_metallurgy": 3
+      },
+      "skillpoint_cost": 3,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "building",
+        "building_type": "advanced_forge",
+        "quantity": 1
+      }
+    },
+    "build_housing_cottage:construct": {
+      "id": "build_housing_cottage:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Housing Cottage",
+      "visibility": "public",
+      "technique": "timber_framing",
+      "discipline": "carpentry",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 7,
+        "dex": 6,
+        "con": 6,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 120,
+      "base_drain": 1.0,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 14,
+      "quality_ceiling": "SUPERIOR",
+      "materials": {
+        "oak": 10,
+        "ash": 6,
+        "stone_block": 6
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "building",
+        "building_type": "housing_cottage",
+        "quantity": 1
+      }
+    },
+    "build_guild_sanctum:construct": {
+      "id": "build_guild_sanctum:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Guild Sanctum",
+      "visibility": "public",
+      "technique": "arcane_sanctuary_masonry",
+      "discipline": "arcanism",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 8,
+        "dex": 7,
+        "con": 7,
+        "int": 9,
+        "wis": 8,
+        "cha": 6
+      },
+      "base_effort": 360,
+      "base_drain": 1.35,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 34,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "stone_block": 20,
+        "oak": 12,
+        "copper": 8,
+        "mana_crystal": 6
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:rune_binding": 2
+      },
+      "skillpoint_cost": 4,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "building",
+        "building_type": "guild_sanctum",
+        "quantity": 1
+      }
+    },
+    "build_analysis_bench:construct": {
+      "id": "build_analysis_bench:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Analysis Bench",
+      "visibility": "public",
+      "technique": "precision_cabinetry",
+      "discipline": "carpentry",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 6,
+        "dex": 7,
+        "con": 6,
+        "int": 7,
+        "wis": 6,
+        "cha": 5
+      },
+      "base_effort": 140,
+      "base_drain": 1.0,
+      "relevant_stat": "dex",
+      "reference_value": 10,
+      "difficulty": 16,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "oak": 8,
+        "iron_ingot": 3,
+        "copper": 2,
+        "oil": 2
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "town_hall",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "building",
+        "building_type": "analysis_bench",
+        "quantity": 1
+      }
+    },
+    "build_wall_segment:construct": {
+      "id": "build_wall_segment:construct",
+      "parent_knowledge": "civic_construction",
+      "name": "Construct Fortified Wall Segment",
+      "visibility": "public",
+      "technique": "fortified_rampart_masonry",
+      "discipline": "masonry",
+      "contract_type": "BUILD",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "stat_mins": {
+        "str": 8,
+        "dex": 5,
+        "con": 7,
+        "int": 5,
+        "wis": 5,
+        "cha": 5
+      },
+      "base_effort": 80,
+      "base_drain": 1.1,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 14,
+      "quality_ceiling": "EXCEPTIONAL",
+      "materials": {
+        "stone_block": 6,
+        "oak": 2
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [],
+      "research_materials_needed": {},
+      "skillpoint_cost": 1,
+      "tier": 1,
+      "starter_knowledge": true,
+      "output": {
+        "type": "building",
+        "building_type": "wall_segment",
+        "quantity": 1
+      }
+    },
+    "iron_sword:ichor_folded": {
+      "id": "iron_sword:ichor_folded",
+      "parent_knowledge": "iron_sword",
+      "name": "Ichor-Folded Iron Blade",
+      "visibility": "secret",
+      "technique": "abyssal_fold_quenching",
+      "discipline": "smithing",
+      "secondary_discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "discovery_conditions": {
+        "min_expertise": {
+          "smithing": 25,
+          "arcanism": 10
+        },
+        "or_raid_encounter_material": "demon_ichor"
+      },
+      "stat_mins": {
+        "str": 11,
+        "dex": 9,
+        "con": 9,
+        "int": 9,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 210,
+      "base_drain": 1.5,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 52,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "iron_ingot": 5,
+        "demon_ichor": 1,
+        "refined_flux": 1,
+        "leather_strip": 1,
+        "wood_handle": 1
+      },
+      "startup_cost": {
+        "coal": 2
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "coal": 1
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "advanced_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "quench_tank",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "lost_research:first_age_metallurgy": 1,
+        "technique_research:fold_forging": 4,
+        "technique_research:quenching": 2
+      },
+      "skillpoint_cost": 6,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "iron_sword",
+        "variant": "ichor_folded",
+        "quantity": 1,
+        "defense_power": 22
+      }
+    },
+    "mithril_blade:ley_quenched": {
+      "id": "mithril_blade:ley_quenched",
+      "parent_knowledge": "mithril_blade",
+      "name": "Ley-Quenched Mithril Blade",
+      "visibility": "secret",
+      "technique": "storm_harmonic_quenching",
+      "discipline": "smithing",
+      "secondary_discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "world_phenomenon_any": [
+        "mana_storm",
+        "chalice_overcharge"
+      ],
+      "discovery_conditions": {
+        "min_expertise": {
+          "smithing": 30,
+          "arcanism": 20
+        },
+        "world_phenomenon_any": [
+          "mana_storm",
+          "chalice_overcharge"
+        ]
+      },
+      "stat_mins": {
+        "str": 12,
+        "dex": 11,
+        "con": 9,
+        "int": 11,
+        "wis": 9,
+        "cha": 6
+      },
+      "base_effort": 300,
+      "base_drain": 1.65,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 68,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "mithril_ingot": 4,
+        "refined_flux": 2,
+        "mana_crystal": 2,
+        "astral_shard": 1,
+        "wood_handle": 1
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {
+          "mana": 5
+        }
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "advanced_forge",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "anvil",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "quench_tank",
+          "condition": "functional"
+        },
+        {
+          "type": "mana_pool",
+          "min_level": 60
+        }
+      ],
+      "research_materials_needed": {
+        "lost_research:first_age_metallurgy": 2,
+        "material_research:mithril_crystallography": 4,
+        "technique_research:quenching": 3
+      },
+      "skillpoint_cost": 8,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "mithril_blade",
+        "variant": "ley_quenched",
+        "quantity": 1,
+        "defense_power": 32
+      }
+    },
+    "warded_bastion_wall:runed": {
+      "id": "warded_bastion_wall:runed",
+      "parent_knowledge": "warded_bastion_wall",
+      "name": "Runed Bastion Wall",
+      "visibility": "secret",
+      "technique": "recoil_glyph_masonry",
+      "discipline": "masonry",
+      "secondary_discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OPEN",
+      "discovery_conditions": {
+        "min_expertise": {
+          "masonry": 20,
+          "arcanism": 15
+        }
+      },
+      "stat_mins": {
+        "str": 9,
+        "dex": 7,
+        "con": 8,
+        "int": 9,
+        "wis": 8,
+        "cha": 5
+      },
+      "base_effort": 150,
+      "base_drain": 1.25,
+      "relevant_stat": "str",
+      "reference_value": 10,
+      "difficulty": 42,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "stone_block": 6,
+        "copper": 4,
+        "mana_crystal": 2,
+        "arcane_essence": 1
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "guild_sanctum",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "artificing_table",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "lost_research:aether_hydraulics": 1,
+        "technique_research:rune_binding": 2
+      },
+      "skillpoint_cost": 5,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "item",
+        "item_id": "warded_bastion_wall",
+        "variant": "runed",
+        "quantity": 1,
+        "reflects_demonspawn_damage": 15
+      }
+    },
+    "ember_loaf:warded": {
+      "id": "ember_loaf:warded",
+      "parent_knowledge": "ember_loaf",
+      "name": "Warded Ember Loaf",
+      "visibility": "secret",
+      "technique": "hearth_infusion_baking",
+      "discipline": "cooking",
+      "secondary_discipline": "apothecary",
+      "contract_type": "CRAFT",
+      "commitment_category": "PHYSICAL_LABOR",
+      "default_contribution_mode": "OWNER_ONLY",
+      "discovery_conditions": {
+        "min_expertise": {
+          "cooking": 15,
+          "apothecary": 10
+        }
+      },
+      "stat_mins": {
+        "str": 5,
+        "dex": 7,
+        "con": 6,
+        "int": 7,
+        "wis": 7,
+        "cha": 5
+      },
+      "base_effort": 65,
+      "base_drain": 0.85,
+      "relevant_stat": "wis",
+      "reference_value": 10,
+      "difficulty": 26,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "grain": 3,
+        "wild_herbs": 2,
+        "arcane_essence": 1,
+        "coal": 1
+      },
+      "startup_cost": {},
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "housing_cottage",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "technique_research:apothecary": 2
+      },
+      "skillpoint_cost": 3,
+      "tier": 2,
+      "starter_knowledge": false,
+      "output": {
+        "type": "consumable",
+        "item_id": "ember_loaf",
+        "variant": "warded",
+        "quantity": 2,
+        "stamina_regen_mult": 1.65,
+        "miasma_resist": 0.35
+      }
+    },
+    "elixir_of_longevity:distilled": {
+      "id": "elixir_of_longevity:distilled",
+      "parent_knowledge": "elixir_of_longevity",
+      "name": "Elixir of Longevity",
+      "visibility": "secret",
+      "technique": "soul_woven_distillation",
+      "discipline": "apothecary",
+      "secondary_discipline": "arcanism",
+      "contract_type": "CRAFT",
+      "commitment_category": "MENTAL_FOCUS",
+      "default_contribution_mode": "OWNER_ONLY",
+      "discovery_conditions": {
+        "requires_research_material": "lost_research:soul_weaving",
+        "min_expertise": {
+          "apothecary": 25
+        }
+      },
+      "stat_mins": {
+        "str": 5,
+        "dex": 8,
+        "con": 6,
+        "int": 11,
+        "wis": 10,
+        "cha": 6
+      },
+      "base_effort": 180,
+      "base_drain": 1.15,
+      "relevant_stat": "int",
+      "reference_value": 10,
+      "difficulty": 55,
+      "quality_ceiling": "MASTERWORK",
+      "materials": {
+        "wild_herbs": 4,
+        "mana_crystal": 2,
+        "eclipse_essence": 1
+      },
+      "startup_cost": {
+        "mana_crystal": 1
+      },
+      "continuation_cost": {
+        "interval_seconds": 300,
+        "resources": {}
+      },
+      "infrastructure": [
+        {
+          "type": "building",
+          "building_type": "analysis_bench",
+          "condition": "functional"
+        },
+        {
+          "type": "workstation",
+          "workstation_type": "analysis_bench",
+          "condition": "functional"
+        }
+      ],
+      "research_materials_needed": {
+        "lost_research:soul_weaving": 2,
+        "technique_research:apothecary": 3
+      },
+      "skillpoint_cost": 7,
+      "tier": 3,
+      "starter_knowledge": false,
+      "output": {
+        "type": "consumable",
+        "item_id": "elixir_of_longevity",
+        "variant": "distilled",
+        "quantity": 1,
+        "elder_lifespan_extension_ticks": 3600
       }
     }
   }

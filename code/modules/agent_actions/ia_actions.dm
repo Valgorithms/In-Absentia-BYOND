@@ -549,3 +549,239 @@
 		"quality" = quality,
 		"quantity" = qty,
 	)
+
+// --- WAVE A-D AGENT ACTIONS (26..35) ---------------------------------------
+
+// 26. ia_standing_orders_set ({"character_id","priority_list"?,"rest_stamina_threshold"?,"miasma_retreat_threshold"?,"enabled"?,"minuteman_garrison"?})
+/datum/agent_action/ia_standing_orders_set
+	name = "ia_standing_orders_set"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_standing_orders_set/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	if (!istext(char_id) || !length(char_id))
+		agent_fail("bad_args", "character_id is required")
+	var/mob/living/ia_citizen/C = ia_citizen_get(char_id)
+	if (!C)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/list/so = C.set_standing_orders(req)
+	api.audit(A, "ia_standing_orders_set", char_id, FALSE)
+	return list("character_id" = char_id, "standing_orders" = so)
+
+// 27. ia_equip_item ({"character_id","item_id"?,"slot"?,"unequip"?})
+/datum/agent_action/ia_equip_item
+	name = "ia_equip_item"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_equip_item/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	if (!istext(char_id) || !length(char_id))
+		agent_fail("bad_args", "character_id is required")
+	var/mob/living/ia_citizen/C = ia_citizen_get(char_id)
+	if (!C)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	if (req["unequip"] && istext(req["slot"]))
+		var/list/ures = C.unequip_ia_slot(req["slot"])
+		if (!ures["ok"])
+			agent_fail(ures["code"] || "UNEQUIP_FAILED", ures["detail"])
+		ures["character_id"] = char_id
+		api.audit(A, "ia_equip_item", "[char_id] unequipped [req["slot"]]", FALSE)
+		return ures
+	var/item_id = req["item_id"]
+	if (!istext(item_id) || !length(item_id))
+		agent_fail("bad_args", "item_id is required")
+	var/obj/item/found = null
+	for (var/obj/item/I in C.contents)
+		if (!QDELETED(I) && !I.is_reserved() && (I.item_id == item_id || persistent_id_of(I) == item_id))
+			found = I
+			break
+	if (!found && ia_gamedata().material(item_id))
+		found = new /obj/item/ia_material(C, item_id, 1)
+	if (!found)
+		agent_fail("ITEM_NOT_FOUND", "No equippable item [item_id] found for [char_id]")
+	var/list/res = C.equip_ia_item(found, req["slot"])
+	if (!res["ok"])
+		agent_fail(res["code"] || "EQUIP_FAILED", res["detail"])
+	res["character_id"] = char_id
+	api.audit(A, "ia_equip_item", "[char_id] equipped [item_id] in [res["slot"]]", FALSE)
+	return res
+
+// 28. ia_armory_donate ({"zone_id"?,"character_id"?,"item_id"?,"item_type"?,"quantity"?,"quality"?,"defense_power"?,"minuteman_opt_in"?})
+/datum/agent_action/ia_armory_donate
+	name = "ia_armory_donate"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_armory_donate/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/datum/ia_zone/Z = ia_zone_get(z_id)
+	if (!Z)
+		agent_fail("ZONE_NOT_FOUND", "Unknown zone [z_id]")
+	var/mob/living/ia_citizen/donor = istext(req["character_id"]) ? ia_citizen_get(req["character_id"]) : null
+	var/item_id = req["item_id"] || req["item_type"] || "iron_sword"
+	var/qty = isnum(req["quantity"]) ? req["quantity"] : 1
+	var/qual = istext(req["quality"]) && length(req["quality"]) ? req["quality"] : IA_QUALITY_COMMON
+	var/def_p = isnum(req["defense_power"]) ? req["defense_power"] : null
+	var/mm = ("minuteman_opt_in" in req) ? req["minuteman_opt_in"] : null
+	var/list/res = Z.donate_to_armory(donor, item_id, qty, qual, def_p, mm)
+	if (!res["ok"])
+		agent_fail(res["code"] || "ARMORY_FAILED", res["detail"])
+	api.audit(A, "ia_armory_donate", "[z_id]: [qty]x [item_id] (rating=[res["armory_defense_rating"]])", FALSE)
+	return res
+
+// 29. ia_ruin_excavate ({"contract_id"?,"character_id","zone_id"?,"ruin_id","contribution_mode"?})
+/datum/agent_action/ia_ruin_excavate
+	name = "ia_ruin_excavate"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_ruin_excavate/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	var/ruin_id = req["ruin_id"]
+	if (!istext(char_id) || !istext(ruin_id))
+		agent_fail("bad_args", "character_id and ruin_id are required")
+	var/mob/living/ia_citizen/owner = ia_citizen_get(char_id)
+	if (!owner)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	var/list/spec = req.Copy()
+	spec["type"] = IA_CONTRACT_EXCAVATE_RUIN
+	spec["ruin_id"] = ruin_id
+	C.configure_from_spec(owner, spec)
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "EXCAVATE_FAILED", res["detail"])
+	var/list/snap = res["contract"]
+	snap["ruin_id"] = ruin_id
+	api.audit(A, "ia_ruin_excavate", "[C.id] ruin=[ruin_id] by [char_id]", FALSE)
+	return snap
+
+// 30. ia_anomaly_scan ({"zone_id"?,"character_id"?})
+/datum/agent_action/ia_anomaly_scan
+	name = "ia_anomaly_scan"
+	scope = "observe"
+	reads_only = TRUE
+
+/datum/agent_action/ia_anomaly_scan/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/mob/living/ia_citizen/scout = istext(req["character_id"]) ? ia_citizen_get(req["character_id"]) : null
+	api.audit_read(A, "ia_anomaly_scan", z_id)
+	return ia_scan_zone_ruins_and_anomalies(z_id, scout)
+
+// 31. ia_transmogrify ({"contract_id"?,"character_id","target_species","ritual_id"?,"reagents"?})
+/datum/agent_action/ia_transmogrify
+	name = "ia_transmogrify"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_transmogrify/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	var/target_sp = req["target_species"] || req["ritual_id"]
+	if (!istext(char_id) || !istext(target_sp))
+		agent_fail("bad_args", "character_id and target_species are required")
+	var/mob/living/ia_citizen/owner = ia_citizen_get(char_id)
+	if (!owner)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	var/list/spec = req.Copy()
+	spec["type"] = IA_CONTRACT_TRANSMOGRIFY
+	spec["target_species"] = target_sp
+	C.configure_from_spec(owner, spec)
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "TRANSMOGRIFY_FAILED", res["detail"])
+	var/list/snap = res["contract"]
+	snap["target_species"] = target_sp
+	api.audit(A, "ia_transmogrify", "[C.id] [char_id] -> [target_sp]", FALSE)
+	return snap
+
+// 32. ia_great_work_contribute ({"contract_id"?,"character_id","great_work_id","zone_id"?,"stage"?,"effort"?,"materials"?})
+/datum/agent_action/ia_great_work_contribute
+	name = "ia_great_work_contribute"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_great_work_contribute/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/char_id = req["character_id"]
+	var/gw_id = req["great_work_id"]
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	if (!istext(gw_id) || !length(gw_id))
+		agent_fail("bad_args", "great_work_id is required")
+	// Direct effort contribution if effort is passed without starting a full contract, OR start a GREAT_WORK contract.
+	if (isnum(req["effort"]) && req["effort"] > 0 && !req["contract_id"])
+		var/list/direct = ia_great_works().contribute_effort(gw_id, req["effort"], z_id, char_id)
+		if (!direct["ok"])
+			agent_fail(direct["code"] || "GREAT_WORK_FAILED", direct["detail"])
+		api.audit(A, "ia_great_work_contribute", "[gw_id] +[req["effort"]] effort by [char_id]", FALSE)
+		return direct
+	if (!istext(char_id) || !length(char_id))
+		agent_fail("bad_args", "character_id is required")
+	var/mob/living/ia_citizen/owner = ia_citizen_get(char_id)
+	if (!owner)
+		agent_fail("CHARACTER_NOT_FOUND", "No citizen with id [char_id]")
+	var/custom_id = istext(req["contract_id"]) && length(req["contract_id"]) ? req["contract_id"] : null
+	var/datum/ia_contract/C = new(custom_id)
+	var/list/spec = req.Copy()
+	spec["type"] = IA_CONTRACT_GREAT_WORK
+	spec["great_work_id"] = gw_id
+	C.configure_from_spec(owner, spec)
+	var/list/res = C.validate_and_reserve()
+	if (!res["ok"])
+		qdel(C)
+		agent_fail(res["code"] || "GREAT_WORK_FAILED", res["detail"])
+	var/list/snap = res["contract"]
+	snap["great_work_id"] = gw_id
+	api.audit(A, "ia_great_work_contribute", "[C.id] gw=[gw_id] by [char_id]", FALSE)
+	return snap
+
+// 33. ia_frontier_ring_generate ({"ring_number","zone_id"?,"character_id"?})
+/datum/agent_action/ia_frontier_ring_generate
+	name = "ia_frontier_ring_generate"
+	scope = "ia_write"
+	reads_only = FALSE
+
+/datum/agent_action/ia_frontier_ring_generate/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/ring_num = isnum(req["ring_number"]) ? req["ring_number"] : (text2num("[req["ring_number"]]") || 4)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/list/ring = ia_generate_frontier_ring(ring_num, z_id)
+	api.audit(A, "ia_frontier_ring_generate", "ring [ring["ring_number"]] ([ring["region_id"]])", FALSE)
+	return ring
+
+// 34. ia_office_buffs_sync ({"zone_id"?,"offices"})
+/datum/agent_action/ia_office_buffs_sync
+	name = "ia_office_buffs_sync"
+	scope = "ia_admin"
+	reads_only = FALSE
+
+/datum/agent_action/ia_office_buffs_sync/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/datum/ia_zone/Z = ia_zone_get(z_id)
+	if (!Z)
+		agent_fail("ZONE_NOT_FOUND", "Unknown zone [z_id]")
+	var/list/res = Z.sync_office_buffs(req["offices"])
+	api.audit(A, "ia_office_buffs_sync", "[z_id] ([length(res["active_offices"])] offices)", FALSE)
+	return res
+
+// 35. ia_chronicle_query ({"zone_id"?,"limit"?,"event_type"?})
+/datum/agent_action/ia_chronicle_query
+	name = "ia_chronicle_query"
+	scope = "observe"
+	reads_only = TRUE
+
+/datum/agent_action/ia_chronicle_query/perform(datum/agent_api/api, datum/agent_identity/A, list/req)
+	var/z_id = (istext(req["zone_id"]) && length(req["zone_id"])) ? req["zone_id"] : "ironhaven"
+	var/datum/ia_zone/Z = ia_zone_get(z_id)
+	var/lim = isnum(req["limit"]) ? req["limit"] : 50
+	api.audit_read(A, "ia_chronicle_query", z_id)
+	return list(
+		"world_id" = core_hooks().world_id(),
+		"world_seed" = Z ? Z.world_seed : "ironhaven_seed_v1",
+		"arcane_season" = Z ? Z.arcane_season : "vernal_tide",
+		"entries" = ia_chronicle().query(lim, req["event_type"]),
+	)

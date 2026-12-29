@@ -49,6 +49,14 @@
 	var/datum/lazy_ref/chalice_ref = null
 	var/datum/lazy_ref/main_stockpile_ref = null
 	var/list/policies = null
+	// Wave A: Active office holders & live sector buffs synced from GovernanceService
+	var/list/active_offices = null
+	// Wave B: Civic Armory defense rating & items
+	var/list/armory_items = null
+	var/armory_defense_rating = 0
+	// Wave C/D: World seed & arcane season for deterministic research drift / frontier rings
+	var/world_seed = "ironhaven_seed_v1"
+	var/arcane_season = "vernal_tide"
 
 /datum/ia_zone/New(p_id = "ironhaven", p_name = "Ironhaven Core")
 	..()
@@ -57,6 +65,8 @@
 	name = p_name
 	building_ids = list()
 	policies = list()
+	active_offices = list()
+	armory_items = list()
 	ia_zones_repo().add(src)
 
 /datum/ia_zone/Destroy(force = FALSE)
@@ -173,6 +183,69 @@
 			policies[policy_type] = payload
 			return list("ok" = TRUE, "policy_type" = policy_type)
 
+/// Applies live Office Sector Buffs synced via ia_office_buffs_sync (Wave A).
+/datum/ia_zone/proc/sync_office_buffs(list/offices_map)
+	active_offices = list()
+	var/list/applied = list()
+	var/datum/ia_gamedata/GD = ia_gamedata()
+	if (islist(offices_map))
+		for (var/office_id in offices_map)
+			var/holder = offices_map[office_id]
+			if (!holder)
+				continue
+			var/list/odef = GD.office_def(office_id)
+			var/list/sb = islist(odef) && islist(odef["sector_buff"]) ? odef["sector_buff"].Copy() : list()
+			active_offices[office_id] = list(
+				"office_id" = office_id,
+				"holder" = holder,
+				"sector_buff" = sb,
+			)
+			applied[office_id] = sb
+	return list("zone_id" = zone_id, "active_offices" = active_offices.Copy(), "sector_buffs" = applied)
+
+/datum/ia_zone/proc/office_efficiency_bonus(discipline)
+	var/bonus = 0
+	if (islist(active_offices))
+		for (var/oid in active_offices)
+			var/list/row = active_offices[oid]
+			var/list/sb = islist(row) ? row["sector_buff"] : null
+			if (islist(sb) && sb["discipline"] == discipline && isnum(sb["efficiency_bonus"]))
+				bonus += sb["efficiency_bonus"]
+	return round(bonus, 0.01)
+
+/datum/ia_zone/proc/office_chalice_decay_mult()
+	var/mult = 1.0
+	if (islist(active_offices))
+		for (var/oid in active_offices)
+			var/list/row = active_offices[oid]
+			var/list/sb = islist(row) ? row["sector_buff"] : null
+			if (islist(sb) && isnum(sb["chalice_decay_reduction"]))
+				mult *= max(0.5, 1.0 - sb["chalice_decay_reduction"])
+	var/gw_mult = ia_great_works_bonus("chalice_decay_mult")
+	if (isnum(gw_mult) && gw_mult > 0 && gw_mult < 1)
+		mult *= gw_mult
+	return round(mult, 0.02)
+
+/datum/ia_zone/proc/office_stamina_regen_bonus()
+	var/bonus = 0
+	if (islist(active_offices))
+		for (var/oid in active_offices)
+			var/list/row = active_offices[oid]
+			var/list/sb = islist(row) ? row["sector_buff"] : null
+			if (islist(sb) && isnum(sb["stamina_regen_bonus"]))
+				bonus += sb["stamina_regen_bonus"]
+	return round(bonus, 0.01)
+
+/datum/ia_zone/proc/office_raid_wall_mitigation()
+	var/mit = 0
+	if (islist(active_offices))
+		for (var/oid in active_offices)
+			var/list/row = active_offices[oid]
+			var/list/sb = islist(row) ? row["sector_buff"] : null
+			if (islist(sb) && isnum(sb["raid_wall_mitigation"]))
+				mit += sb["raid_wall_mitigation"]
+	return clamp(round(mit, 0.02), 0, 0.4)
+
 /datum/ia_zone/proc/snapshot()
 	var/list/blds = list()
 	for (var/b_id in building_ids)
@@ -195,6 +268,10 @@
 		"main_stockpile" = S ? S.snapshot() : null,
 		"buildings" = blds,
 		"policies" = islist(policies) ? policies.Copy() : list(),
+		"active_offices" = islist(active_offices) ? active_offices.Copy() : list(),
+		"armory_defense_rating" = armory_defense_rating,
+		"world_seed" = world_seed,
+		"arcane_season" = arcane_season,
 	)
 
 /// Helper returning a zone datum by id.

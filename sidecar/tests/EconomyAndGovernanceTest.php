@@ -101,7 +101,17 @@ final class EconomyAndGovernanceTest extends TestCase
         self::assertNotEmpty($elections);
         $electionId = $elections[0]['id'];
 
-        // Cast ballot once -> OK; second ballot -> 409 ALREADY_VOTED
+        // 0-WU alt is blocked from voting (422 INSUFFICIENT_CIVIC_WU)
+        try {
+            $this->governance->castVote($a1, $electionId, $steward, $steward);
+            self::fail('Expected INSUFFICIENT_CIVIC_WU');
+        } catch (HttpException $e) {
+            self::assertSame(422, $e->statusCode);
+            self::assertSame('INSUFFICIENT_CIVIC_WU', $e->errorCode);
+        }
+
+        // Earn >= 10 civic WU -> cast ballot once -> OK; second ballot -> 409 ALREADY_VOTED
+        $this->economy->mintContractWu('steward-civic-wu', '00000000-0000-4000-8000-000000000088', $steward, $this->zoneId, 15.0);
         $vote = $this->governance->castVote($a1, $electionId, $steward, $steward);
         self::assertSame(1, $vote['tally'][$steward]);
 

@@ -1,10 +1,10 @@
 # Core Gameplay Loop
 
-In Absentia operates on two interlocking rhythms: the **tactical contract loop** that governs day-to-day work, and the **generational legacy loop** that governs long-term account evolution.
+In Absentia operates on three interlocking rhythms: the **tactical contract loop** that governs day-to-day work, the **generational legacy loop** that governs mortal aging and account evolution, and the **national frontier loop** that pushes Ironhaven's wards outward into the Miasma.
 
 ## The Tactical Loop: Contracts in Motion
 
-Every meaningful action in the world moves through the same deterministic lifecycle:
+Every meaningful action in the world — gathering ore, building forges, crafting blades, excavating buried ruins, etching runes, repairing walls, or contributing to a Great Work — moves through the same deterministic lifecycle:
 
 <div class="ia-flow" aria-label="Contract lifecycle">
   <span class="ia-flow-step">DECLARE</span>
@@ -22,29 +22,29 @@ Every meaningful action in the world moves through the same deterministic lifecy
   <span class="ia-flow-step">APPLY</span>
 </div>
 
-1. **Declare an Intent** — Choose a contract (craft a blade, build a workshop, deconstruct old gear, reinforce walls before a raid).
-2. **Pass Preconditions &amp; Reserve Atomically** — The server verifies your base stats, binary Knowledge (for creation), functional infrastructure, and commitment slots, then atomically locks the required materials and workstation so nothing can be double-spent.
-3. **Pour Stamina into Effort** — While `ACTIVE`, every contributor drains stamina each tick and converts it into **Effort** scaled by their relevant base stat. Active work also generates **Work Units (WU)** (1 WU per active minute) and continuous **Expertise** in the discipline.
-4. **Adapt to World Conditions** — If stamina runs dry, fuel runs out, or a raid damages the workshop, the contract pauses automatically (preserving reserved materials and progress) until conditions recover — or until the pause decay timer expires.
-5. **Resolve &amp; Mutate the World** — Once the effort bucket is full, the server evaluates output quality and success chance using the **weighted expertise** of all contributors, distributes WU (minus civic tax), rolls for passive research material drops, and mutates world state atomically.
+1. **Declare an Intent (or Set Standing Orders)** — Choose a contract manually or let your citizen's *in absentia* **Standing Orders** queue pick up urgent Chalice, Repair, Gather, or Rest duties automatically when idle.
+2. **Pass Preconditions &amp; Reserve Atomically** — The server verifies base stats, binary Knowledge (for creation), functional infrastructure, and commitment slots, then atomically locks materials and workstations.
+3. **Pour Stamina into Effort** — While `ACTIVE`, equipped tools (`smith_hammer`, `mason_trowel`, `arcane_focus`) and elected office sector buffs amplify efficiency while draining stamina into Effort, continuous Expertise, and Work Units (capped fairly per contract to prevent labor-time inflation).
+4. **Adapt to World Conditions** — If stamina runs dry, fuel runs out, or a raid breaches a wall and floods a workshop with Miasma, the contract pauses automatically (preserving reserved materials and progress) until conditions recover.
+5. **Resolve &amp; Mutate the World** — Once the effort bucket is full, weighted contributor expertise resolves quality, distributes WU (plus any escrowed contributor wages minus civic tax), applies tool durability wear, rolls passive research drops, and mutates world state atomically.
 
-## The Cooperative Loop: Shared Work &amp; Raids
+## The Cooperative Loop: Armory, Bounties &amp; Great Works
 
 No single character needs to know every recipe or supply all the labor:
 
-- **Knowledge gates creation, not contribution.** A master smith who knows `iron_sword:folded` can open a contract, and apprentices who meet the stat minimums can contribute stamina and earn both WU and smithing Expertise.
-- **Specialization creates trade.** Dedicated researchers run deconstruction and experimental trials to produce tradeable **Research Materials**, selling them to crafters who would rather focus on production.
-- **Scheduled NPC raids unite the zone.** Before a raid strikes on its fixed real-world schedule, zones open public `OPEN` contracts to reinforce defenses, charge arcane wards, and stockpile supplies.
+- **Knowledge gates creation, not contribution.** Apprentices can join `OPEN` contracts, earn pro-rata **Escrowed Wages** or **Treasury Bounties**, and fulfill **Commission Buy Orders** posted on the Civic Noticeboard.
+- **Civic Armory &amp; Scheduled Raids.** Donating forged arms and ward lanterns to the Town Hall Armory and opting into **Minuteman Garrison** duty turns artisan quality into real siege mitigation.
+- **National Great Works &amp; Endless Frontier.** Pooling Treasury WU and collective labor builds permanent megaprojects (`Great Library`, `Mithril Conduit Network`, `Sky-Spire Observatory`, `Grand Exchange`, `Eternal Hearth`) and pushes wards into procedural Ring 4+ frontier shards — while risking **Losing Ground** if outer wards are neglected.
 
-## The Generational Loop: Death Fuels Evolution
+## The Generational Loop: Aging, Echoes &amp; Reincarnation
 
-Zooming out across days and weeks, the meta-loop turns mortality into progression:
+Zooming out across days and weeks, the meta-loop turns mortal lifespans into permanent lineage depth:
 
-1. **Begin with a Free Starter Character** — Your first living character costs 0 skillpoints and starts with basic species/background Knowledge.
-2. **Work, Research, and Discover** — Complete contracts to build Expertise, earn WU, and acquire new Knowledge variants. Every Knowledge entry you unlock is permanently recorded in your account's **Knowledge Library**.
-3. **Die or Retire** — When the character dies permanently (or retires voluntarily for a higher prestige bonus), all invested **Skillpoints** are refunded to your account bank, and accumulated XP converts into prestige and additional skillpoints.
-4. **Reincarnate Stronger** — Spend banked skillpoints to pre-load proven Knowledge from your Library onto new characters, skipping early research to pursue higher-tier variants, rare species unlocks, or political office.
-5. **Strategic Allocation** — Because your skillpoint bank naturally caps your roster (with a minimum spend per additional character), you can even retire or sacrifice early generalists to fund a deeply specialized master.
+1. **Begin with a Free Starter Character** — Your first living character costs `0` skillpoints and starts with starter Knowledge.
+2. **Age Through Four Life Stages** — Citizens progress through `YOUTH` &rarr; `PRIME` &rarr; `VETERAN` &rarr; `ELDER` (where Elders gain `+20%` INT/WIS and Mentorship mastery before passing naturally unless sustained by rare longevity elixirs).
+3. **Earn Real Legacy Before Retirement** — Meaningful retirement prestige and bonus Skillpoints require proven civic work (`>= 120 WU` earned, preventing zero-work starter farming) and follow a progressive lifetime prestige curve.
+4. **Preserve Knowledge, Echoes &amp; Heirlooms** — Unlocked Knowledge stays permanently in your **Account Knowledge Library**; storied masters leave **Ancestral Soul Echoes**; seasoned tools and blades awaken as **Fabled Heirlooms**; and extreme deeds unlock hidden lineages.
+5. **Reincarnate Stronger** — Spend refunded Skillpoints to pre-load Library Knowledge and attune a successor to an Ancestral Soul Echo.
 
 <div class="ia-callout ia-callout--tip">
   <div class="ia-callout-title">Key Distinction: Knowledge vs. Expertise</div>

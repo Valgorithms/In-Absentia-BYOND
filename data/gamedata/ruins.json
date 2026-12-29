@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "ruins": {
+    "sunken_guild_vault": {
+      "id": "sunken_guild_vault",
+      "name": "Sunken Guild Vault",
+      "region_roles": ["core", "frontier"],
+      "min_storey": -2,
+      "effort_required": 120,
+      "relic_drops": [
+        {
+          "material_id": "relic_artifact_shard",
+          "chance": 0.75,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "relic_corroded_astrolabe",
+          "chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ],
+      "lore_fragment": "Sealed beneath collapsed masonry, brass guild plaques record the last shipment of First-Age alloy before the Chalice dimmed."
+    },
+    "shattered_ley_obelisk": {
+      "id": "shattered_ley_obelisk",
+      "name": "Shattered Ley Obelisk",
+      "region_roles": ["frontier", "advanced"],
+      "min_storey": 0,
+      "effort_required": 140,
+      "relic_drops": [
+        {
+          "material_id": "relic_corroded_astrolabe",
+          "chance": 0.7,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "material_id": "astral_shard",
+          "chance": 0.45,
+          "min_qty": 1,
+          "max_qty": 2
+        }
+      ],
+      "lore_fragment": "Fractured copper rings still hum along a severed ley line, marking where ancient ward-engineers once held back the Miasma."
+    },
+    "drowned_forge": {
+      "id": "drowned_forge",
+      "name": "Drowned First-Age Forge",
+      "region_roles": ["frontier", "advanced"],
+      "min_storey": -2,
+      "effort_required": 165,
+      "relic_drops": [
+        {
+          "material_id": "relic_abyssal_crucible",
+          "chance": 0.7,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "material_id": "relic_artifact_shard",
+          "chance": 0.55,
+          "min_qty": 1,
+          "max_qty": 2
+        }
+      ],
+      "lore_fragment": "Submerged quench troughs lined with vitrified slag suggest smiths once tempered blades during active mana surges."
+    },
+    "pre_miasma_automaton": {
+      "id": "pre_miasma_automaton",
+      "name": "Pre-Miasma Automaton Chassis",
+      "region_roles": ["frontier", "advanced"],
+      "min_storey": -1,
+      "effort_required": 150,
+      "relic_drops": [
+        {
+          "material_id": "relic_corroded_astrolabe",
+          "chance": 0.65,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "material_id": "relic_artifact_shard",
+          "chance": 0.5,
+          "min_qty": 1,
+          "max_qty": 2
+        }
+      ],
+      "lore_fragment": "Hydraulic copper capillaries inside the seized frame point to aether-driven labor engines lost before Ironhaven's founding."
+    },
+    "sealed_ironhaven_crypt": {
+      "id": "sealed_ironhaven_crypt",
+      "name": "Sealed Ironhaven Crypt",
+      "region_roles": ["core", "advanced"],
+      "min_storey": -3,
+      "effort_required": 180,
+      "relic_drops": [
+        {
+          "material_id": "relic_sealed_codex",
+          "chance": 0.75,
+          "min_qty": 1,
+          "max_qty": 1
+        },
+        {
+          "material_id": "eclipse_essence",
+          "chance": 0.4,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ],
+      "lore_fragment": "Behind wax-and-lead wards rest the journals of early Guild Mages who first stabilized mortal reincarnation."
+    }
+  },
+  "miasma_anomalies": {
+    "crystalline_fog": {
+      "id": "crystalline_fog",
+      "name": "Crystalline Fog",
+      "duration_sec": 3600,
+      "scout_detectable": true,
+      "min_miasma": 0.3,
+      "rare_harvest_drops": [
+        {
+          "material_id": "astral_shard",
+          "chance": 0.65,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "mana_crystal",
+          "chance": 0.85,
+          "min_qty": 2,
+          "max_qty": 3
+        }
+      ],
+      "description": "Shimmering suspended mana frost that condenses briefly along frontier ridges before dispersing."
+    },
+    "echoing_rift": {
+      "id": "echoing_rift",
+      "name": "Echoing Rift",
+      "duration_sec": 2400,
+      "scout_detectable": true,
+      "min_miasma": 0.55,
+      "rare_harvest_drops": [
+        {
+          "material_id": "eclipse_essence",
+          "chance": 0.6,
+          "min_qty": 1,
+          "max_qty": 2
+        },
+        {
+          "material_id": "arcane_essence",
+          "chance": 0.8,
+          "min_qty": 2,
+          "max_qty": 3
+        }
+      ],
+      "description": "A resonant seam in dense Miasma where faint voices of lost ages precipitate volatile eclipse essence."
+    },
+    "blight_bloom": {
+      "id": "blight_bloom",
+      "name": "Blight Bloom",
+      "duration_sec": 4200,
+      "scout_detectable": true,
+      "min_miasma": 0.4,
+      "rare_harvest_drops": [
+        {
+          "material_id": "wild_herbs",
+          "chance": 0.9,
+          "min_qty": 3,
+          "max_qty": 5
+        },
+        {
+          "material_id": "eclipse_essence",
+          "chance": 0.35,
+          "min_qty": 1,
+          "max_qty": 1
+        }
+      ],
+      "description": "Bioluminescent frontier flora sprouting rapidly in Miasma-soaked soil, prized by master apothecaries."
+    }
+  }
+}

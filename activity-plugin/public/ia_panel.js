@@ -7,6 +7,7 @@
  * - Talks exclusively to the authenticated Activity proxy (`/api/ia/*` or `/api/hotel/ia/*`),
  *   including the live SSE stream (`/api/ia/stream` or `/api/hotel/ia/stream`), never holding
  *   or seeing any Gateway secret or JWT in browser storage.
+ * - Respects server-side `???` secret redaction across recipes, runewords, and species.
  */
 
 const TABS = [
@@ -20,6 +21,9 @@ const TABS = [
 ];
 
 const CONTRIBUTION_MODES = ['OWNER_ONLY', 'OPEN', 'APPROVAL_REQUIRED', 'INVITE_ONLY'];
+const STANDING_ORDER_TASKS = ['CHALICE', 'REPAIR', 'GATHER', 'REST'];
+const EQUIPMENT_SLOTS = ['tool', 'weapon', 'ward', 'focus', 'pack'];
+const QUALITY_TIERS = ['CRUDE', 'COMMON', 'FINE', 'SUPERIOR', 'EXCEPTIONAL', 'MASTERWORK'];
 
 const DEFAULT_TRIAL_OPTIONS = {
   temperature: ['low', 'medium', 'high', 'white_hot', 'straw', 'violet'],
@@ -53,6 +57,10 @@ const SSE_EVENT_TYPES = [
   'governance.election_started',
   'governance.policy_enacted',
   'market.trade',
+  'world.great_work_completed',
+  'world.heirloom_awakened',
+  'world.chronicle_entry',
+  'legacy.species_unlocked',
   'world.event',
 ];
 
@@ -196,6 +204,7 @@ export function parseSseEventPayload(eventName, rawData) {
     || inner?.message
     || (inner?.knowledge_variant ? `${event}: ${inner.knowledge_variant}` : null)
     || (inner?.rune_id ? `${event}: ${inner.rune_id}` : null)
+    || (inner?.great_work_id ? `${event}: ${inner.great_work_id}` : null)
     || (inner?.zone_id ? `${event} (${inner.zone_id})` : event);
 
   return {
@@ -223,6 +232,45 @@ export function evaluateRuneInstability(allocation, capacity = 100) {
     return { overAllocated: false, riskLabel: `High load (${Math.round(ratio * 100)}% cap)` };
   }
   return { overAllocated: false, riskLabel: `Stable (${Math.round(ratio * 100)}% cap)` };
+}
+
+/**
+ * Computes durability percentage and visual tone for equipped tools/gear.
+ */
+export function formatDurabilityPercent(current, max) {
+  const cur = Number(current ?? 0);
+  const cap = Number(max ?? 100);
+  if (!Number.isFinite(cap) || cap <= 0) return { percent: 100, tone: 'sage' };
+  const pct = Math.min(100, Math.max(0, Math.round((cur / cap) * 100)));
+  const tone = pct <= 20 ? 'bad' : pct <= 50 ? 'warn' : 'sage';
+  return { percent: pct, tone };
+}
+
+/**
+ * Summarizes redacted hidden discoveries (`???` placeholders and `redacted_secret_count`)
+ * without ever fabricating or revealing undisclosed secret IDs.
+ */
+export function summarizeRedactedSecrets(payload) {
+  let redactedCount = Number(payload?.redacted_secret_count ?? payload?.data?.redacted_secret_count ?? 0);
+  if (!Number.isFinite(redactedCount) || redactedCount < 0) redactedCount = 0;
+
+  let placeholderCount = 0;
+  const list = Array.isArray(payload?.knowledge) ? payload.knowledge : (Array.isArray(payload) ? payload : []);
+  for (const item of list) {
+    if (item?.id === '???' || item?.redacted === true) placeholderCount++;
+    if (Array.isArray(item?.variants)) {
+      for (const v of item.variants) {
+        if (v?.id === '???' || v?.redacted === true || v?.discovered === false) placeholderCount++;
+      }
+    }
+  }
+  const totalHidden = Math.max(redactedCount, placeholderCount);
+  return {
+    totalHidden,
+    label: totalHidden > 0
+      ? `${totalHidden} undiscovered secret${totalHidden === 1 ? '' : 's'} (???) remain in the world`
+      : 'No hidden placeholders reported in this view',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -284,11 +332,12 @@ class IaPanelController {
     this.banner = null;
     this.pendingCancelId = null;
     this.retireConfirmed = false;
+    this.transmogConfirmed = false;
     this.feedExpanded = false;
     this.pollTimer = null;
     this.etaTimer = null;
     this.sseSource = null;
-    this.sseState = 'idle'; // idle | connecting | live | error
+    this.sseState = 'idle';
     this.sseTopicKey = '';
     this.sseRefreshTimer = null;
 
@@ -297,6 +346,7 @@ class IaPanelController {
       account: null,
       skillpoints: null,
       knowledgeLibrary: [],
+      soulEchoes: [],
       characters: [],
       selectedCharId: '',
       charStats: null,
@@ -306,34 +356,60 @@ class IaPanelController {
       charResearchMaterials: [],
       charContracts: [],
       charWallet: null,
+      charStandingOrders: null,
       charDiscoveries: { variant_discoveries: [], research_discoveries: [] },
       researchJournal: [],
       openContracts: [],
       knowledgeCatalog: [],
+      redactedKnowledgeSecrets: 0,
       runesCatalog: [],
+      redactedRuneSecrets: 0,
       consumablesCatalog: [],
+      speciesCatalog: [],
+      redactedSpeciesSecrets: 0,
       zones: [],
       regions: [],
+      frontierRings: [],
       selectedZoneId: '',
       zoneChalice: null,
       zoneMana: null,
       zoneStockpile: [],
       zoneTreasury: null,
+      zoneArmory: null,
+      zoneRuins: [],
+      zoneAnomalies: [],
       nextRaid: null,
       raids: [],
+      greatWorks: [],
+      heirlooms: [],
+      chronicle: [],
       marketListings: [],
       marketHistory: [],
+      commissions: [],
       economyStats: null,
       offices: [],
       elections: [],
       policies: [],
+      bounties: [],
       auditEvents: [],
       liveFeed: [],
+    };
+
+    this.standingOrdersDraft = {
+      priority_list: ['CHALICE', 'REPAIR', 'GATHER', 'REST'],
+      rest_stamina_threshold: 25,
+      miasma_retreat_threshold: 0.45,
+    };
+
+    this.equipDraft = {
+      itemId: '',
+      slot: 'tool',
     };
 
     this.craftDraft = {
       contributionMode: 'OWNER_ONLY',
       quantity: 1,
+      wagePoolWu: 0,
       artificeItemId: '',
       artificeRuneId: 'rune_sharpness',
       artificeMana: 35,
@@ -352,6 +428,12 @@ class IaPanelController {
       flux_ratio: 'balanced',
     };
 
+    this.civicDraft = {
+      armoryItemId: '',
+      minutemanOptIn: false,
+      greatWorkFundWu: 25,
+    };
+
     this.marketDraft = {
       itemId: '',
       priceWu: 50,
@@ -359,12 +441,24 @@ class IaPanelController {
       transferToId: '',
       transferAmount: 10,
       transferReason: 'trade',
+      commItemType: 'iron_sword',
+      commMinQuality: 'FINE',
+      commRequiredRune: '',
+      commPriceWu: 80,
+      commFulfillItemId: '',
     };
 
     this.govDraft = {
       policyType: 'set_tax_rate',
       taxRatePercent: 5,
       policyValue: 'advanced_forge',
+      bountyTitle: 'Reinforce North Wall',
+      bountyRewardWu: 30,
+      bountyTargetType: 'REPAIR',
+    };
+
+    this.legacyDraft = {
+      transmogTarget: 'orc',
     };
   }
 
@@ -398,6 +492,7 @@ class IaPanelController {
     this.charSelect.addEventListener('change', () => {
       this.state.selectedCharId = this.charSelect.value;
       this.retireConfirmed = false;
+      this.transmogConfirmed = false;
       this.refreshCharacterAndWorld();
       this.syncEventStream();
     });
@@ -703,21 +798,29 @@ class IaPanelController {
       this.state.configured = true;
 
       const [
-        accRes, spRes, libRes, charsRes, knowRes, zonesRes, openRes,
-        runesRes, consRes, regionsRes, listRes, histRes, ecoRes, auditRes,
+        accRes, spRes, libRes, echoesRes, charsRes, knowRes, zonesRes, openRes,
+        runesRes, consRes, speciesRes, regionsRes, ringsRes, gwRes, heirRes, chronRes,
+        listRes, histRes, commRes, ecoRes, auditRes,
       ] = await Promise.all([
         this.api('/account'),
         this.api('/account/skillpoints'),
         this.api('/account/knowledge-library'),
+        this.api('/account/soul-echoes'),
         this.api('/characters'),
         this.api('/knowledge'),
         this.api('/world/zones'),
         this.api('/contracts?contribution_mode=OPEN&status=ACTIVE'),
         this.api('/gamedata/runes'),
         this.api('/gamedata/consumables'),
+        this.api('/gamedata/species'),
         this.api('/world/regions'),
+        this.api('/world/frontier-rings'),
+        this.api('/world/great-works'),
+        this.api('/world/heirlooms'),
+        this.api('/world/chronicle?limit=12'),
         this.api('/market/listings'),
         this.api('/market/history'),
+        this.api('/market/commissions'),
         this.api('/economy/stats'),
         this.api('/audit/events?limit=15'),
       ]);
@@ -725,6 +828,7 @@ class IaPanelController {
       if (accRes.ok) this.state.account = accRes.data?.account ?? accRes.data;
       if (spRes.ok) this.state.skillpoints = spRes.data;
       if (libRes.ok) this.state.knowledgeLibrary = normalizeCollection(libRes.data, 'entries');
+      if (echoesRes.ok) this.state.soulEchoes = normalizeCollection(echoesRes.data, 'soul_echoes', 'echoes');
 
       const chars = normalizeCollection(charsRes.data, 'characters');
       this.state.characters = chars;
@@ -734,8 +838,14 @@ class IaPanelController {
       }
 
       this.state.knowledgeCatalog = normalizeCollection(knowRes.data, 'knowledge', 'entries');
+      this.state.redactedKnowledgeSecrets = summarizeRedactedSecrets(knowRes.data).totalHidden;
+
       this.state.runesCatalog = normalizeCollection(runesRes.data?.data ?? runesRes.data, 'runes');
+      this.state.redactedRuneSecrets = summarizeRedactedSecrets(runesRes.data).totalHidden;
+
       this.state.consumablesCatalog = normalizeCollection(consRes.data?.data ?? consRes.data, 'consumables');
+      this.state.speciesCatalog = normalizeCollection(speciesRes.data?.data ?? speciesRes.data, 'species').filter(s => s && s.id !== '???' && !s.redacted);
+      this.state.redactedSpeciesSecrets = summarizeRedactedSecrets(speciesRes.data).totalHidden;
 
       const zones = normalizeCollection(zonesRes.data, 'zones');
       this.state.zones = zones;
@@ -745,9 +855,14 @@ class IaPanelController {
       }
 
       this.state.regions = normalizeCollection(regionsRes.data, 'regions', 'data');
+      this.state.frontierRings = normalizeCollection(ringsRes.data, 'frontier_rings', 'rings');
+      this.state.greatWorks = normalizeCollection(gwRes.data, 'great_works', 'works');
+      this.state.heirlooms = normalizeCollection(heirRes.data, 'heirlooms');
+      this.state.chronicle = normalizeCollection(chronRes.data, 'entries', 'chronicle');
       this.state.openContracts = normalizeCollection(openRes.data, 'contracts');
       this.state.marketListings = normalizeCollection(listRes.data, 'listings');
       this.state.marketHistory = normalizeCollection(histRes.data, 'history');
+      this.state.commissions = normalizeCollection(commRes.data, 'commissions');
       if (ecoRes.ok) this.state.economyStats = ecoRes.data;
       if (auditRes.ok) this.state.auditEvents = normalizeCollection(auditRes.data, 'events');
 
@@ -771,7 +886,7 @@ class IaPanelController {
   async refreshCharacterAndWorld({ skipRender = false } = {}) {
     const charId = this.state.selectedCharId;
     if (charId) {
-      const [statsRes, expRes, knowRes, invRes, rmRes, ctrRes, walRes, jrnRes, discRes] = await Promise.all([
+      const [statsRes, expRes, knowRes, invRes, rmRes, ctrRes, walRes, jrnRes, discRes, soRes] = await Promise.all([
         this.api(`/characters/${encodeURIComponent(charId)}/stats`),
         this.api(`/characters/${encodeURIComponent(charId)}/expertise`),
         this.api(`/characters/${encodeURIComponent(charId)}/knowledge`),
@@ -781,6 +896,7 @@ class IaPanelController {
         this.api(`/characters/${encodeURIComponent(charId)}/wallet`),
         this.api(`/characters/${encodeURIComponent(charId)}/research-journal`),
         this.api(`/characters/${encodeURIComponent(charId)}/discoveries`),
+        this.api(`/characters/${encodeURIComponent(charId)}/standing-orders`),
       ]);
       if (statsRes.ok) this.state.charStats = statsRes.data;
       if (expRes.ok) this.state.charExpertise = expRes.data?.expertise ?? expRes.data ?? {};
@@ -799,6 +915,19 @@ class IaPanelController {
           research_discoveries: Array.isArray(discRes.data?.research_discoveries) ? discRes.data.research_discoveries : [],
         };
       }
+      if (soRes.ok) {
+        const so = soRes.data?.standing_orders ?? soRes.data;
+        this.state.charStandingOrders = so;
+        if (Array.isArray(so?.priority_list) && so.priority_list.length) {
+          this.standingOrdersDraft.priority_list = [...so.priority_list];
+        }
+        if (Number.isFinite(Number(so?.rest_stamina_threshold))) {
+          this.standingOrdersDraft.rest_stamina_threshold = Number(so.rest_stamina_threshold);
+        }
+        if (Number.isFinite(Number(so?.miasma_retreat_threshold))) {
+          this.standingOrdersDraft.miasma_retreat_threshold = Number(so.miasma_retreat_threshold);
+        }
+      }
     }
 
     await this.refreshZone({ skipRender: true });
@@ -808,26 +937,34 @@ class IaPanelController {
 
   async refreshZone({ skipRender = false } = {}) {
     const zoneId = this.state.selectedZoneId || 'ironhaven';
-    const [chaliceRes, manaRes, stockRes, treasRes, raidRes, raidsRes, offRes, elecRes, polRes] = await Promise.all([
+    const [chaliceRes, manaRes, stockRes, treasRes, armoryRes, ruinsRes, anomRes, raidRes, raidsRes, offRes, elecRes, polRes, btyRes] = await Promise.all([
       this.api(`/world/zones/${encodeURIComponent(zoneId)}/chalice`),
       this.api(`/world/zones/${encodeURIComponent(zoneId)}/mana`),
       this.api(`/world/zones/${encodeURIComponent(zoneId)}/stockpile`),
       this.api(`/world/zones/${encodeURIComponent(zoneId)}/treasury`),
+      this.api(`/world/zones/${encodeURIComponent(zoneId)}/armory`),
+      this.api(`/world/zones/${encodeURIComponent(zoneId)}/ruins`),
+      this.api(`/world/zones/${encodeURIComponent(zoneId)}/anomalies`),
       this.api(`/world/raids/next?zone_id=${encodeURIComponent(zoneId)}`),
       this.api(`/world/raids?zone_id=${encodeURIComponent(zoneId)}`),
       this.api(`/governance/offices?zone_id=${encodeURIComponent(zoneId)}`),
       this.api(`/governance/elections?zone_id=${encodeURIComponent(zoneId)}`),
       this.api(`/governance/policies?zone_id=${encodeURIComponent(zoneId)}`),
+      this.api(`/governance/bounties?zone_id=${encodeURIComponent(zoneId)}`),
     ]);
     if (chaliceRes.ok) this.state.zoneChalice = chaliceRes.data;
     if (manaRes.ok) this.state.zoneMana = manaRes.data;
     if (stockRes.ok) this.state.zoneStockpile = normalizeCollection(stockRes.data, 'stockpile', 'items');
     if (treasRes.ok) this.state.zoneTreasury = treasRes.data;
+    if (armoryRes.ok) this.state.zoneArmory = armoryRes.data;
+    if (ruinsRes.ok) this.state.zoneRuins = normalizeCollection(ruinsRes.data, 'ruins');
+    if (anomRes.ok) this.state.zoneAnomalies = normalizeCollection(anomRes.data, 'anomalies');
     if (raidRes.ok) this.state.nextRaid = raidRes.data && Object.hasOwn(raidRes.data, 'raid') ? raidRes.data.raid : raidRes.data;
     if (raidsRes.ok) this.state.raids = normalizeCollection(raidsRes.data, 'raids');
     if (offRes.ok) this.state.offices = normalizeCollection(offRes.data, 'offices');
     if (elecRes.ok) this.state.elections = normalizeCollection(elecRes.data, 'elections');
     if (polRes.ok) this.state.policies = normalizeCollection(polRes.data, 'policies');
+    if (btyRes.ok) this.state.bounties = normalizeCollection(btyRes.data, 'bounties');
     if (!skipRender) this.render();
   }
 
@@ -870,7 +1007,7 @@ class IaPanelController {
     const chars = this.state.characters;
     this.charSelect.replaceChildren(
       ...(chars.length
-        ? chars.map(c => el('option', { value: c.id, textContent: `${c.name} (${c.species || 'human'})` }))
+        ? chars.map(c => el('option', { value: c.id, textContent: `${c.name} (${c.species || 'human'}${c.life_stage ? ` · ${c.life_stage}` : ''})` }))
         : [el('option', { value: '', textContent: 'No characters' })]),
     );
     this.charSelect.value = this.state.selectedCharId;
@@ -917,9 +1054,10 @@ class IaPanelController {
     else if (this.activeTab === 'legacy') this.renderLegacyTab();
   }
 
-  // --- Tab 1: Contracts + Consumables -------------------------------------
+  // --- Tab 1: Contracts + Standing Orders + Equipment + Consumables --------
 
   renderContractsTab() {
+    const charId = this.state.selectedCharId;
     const mineSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
         el('h3', { textContent: 'Active & Paused Contracts' }),
@@ -928,14 +1066,125 @@ class IaPanelController {
     ]);
 
     if (!this.state.charContracts.length) {
-      mineSection.append(el('div', { className: 'ia-empty', textContent: 'No active contracts. Declare one in Craft, Research, or Civic.' }));
+      mineSection.append(el('div', { className: 'ia-empty', textContent: 'No active contracts. Configure Standing Orders below or declare one in Craft/Civic.' }));
     } else {
       for (const c of this.state.charContracts) {
         mineSection.append(this.buildContractCard(c, { isMine: true }));
       }
     }
 
-    // Consumable buff bar (Phase 2 food & apothecary)
+    // Wave A: Standing Orders queue editor
+    const priorityChips = el('div', { className: 'ia-priority-list' });
+    this.standingOrdersDraft.priority_list.forEach((task, idx) => {
+      const chip = el('span', { className: 'ia-priority-chip' }, [
+        el('span', { textContent: `${idx + 1}. ${task}` }),
+      ]);
+      if (idx > 0) {
+        const upBtn = el('button', { type: 'button', className: 'plain', textContent: '↑', 'aria-label': `Move ${task} earlier` });
+        upBtn.addEventListener('click', () => {
+          const list = [...this.standingOrdersDraft.priority_list];
+          [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+          this.standingOrdersDraft.priority_list = list;
+          this.renderBody();
+        });
+        chip.append(upBtn);
+      }
+      priorityChips.append(chip);
+    });
+
+    const restThreshInput = el('input', {
+      type: 'number',
+      min: 5,
+      max: 95,
+      value: this.standingOrdersDraft.rest_stamina_threshold,
+      'aria-label': 'Rest stamina threshold',
+    });
+    restThreshInput.addEventListener('change', () => {
+      const v = Number(restThreshInput.value);
+      this.standingOrdersDraft.rest_stamina_threshold = Number.isFinite(v) ? Math.min(95, Math.max(5, v)) : 25;
+    });
+
+    const miasmaThreshInput = el('input', {
+      type: 'number',
+      min: 0.05,
+      max: 1.0,
+      step: '0.05',
+      value: this.standingOrdersDraft.miasma_retreat_threshold,
+      'aria-label': 'Miasma retreat threshold',
+    });
+    miasmaThreshInput.addEventListener('change', () => {
+      const v = Number(miasmaThreshInput.value);
+      this.standingOrdersDraft.miasma_retreat_threshold = Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 0.45;
+    });
+
+    const saveOrdersBtn = el('button', { type: 'button', textContent: 'Save Standing Orders', disabled: !charId });
+    saveOrdersBtn.addEventListener('click', () => this.saveStandingOrders());
+
+    const ordersSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Standing Orders (In Absentia)' })]),
+      el('div', { className: 'ia-card' }, [
+        el('div', { className: 'ia-card-meta', textContent: 'Automatic fallback queue when idle:' }),
+        priorityChips,
+        el('div', { className: 'ia-form-grid' }, [
+          el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Rest @ Stamina' }), restThreshInput]),
+          el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Retreat Miasma' }), miasmaThreshInput]),
+        ]),
+        el('div', { className: 'ia-btn-row' }, [saveOrdersBtn]),
+      ]),
+    ]);
+
+    // Wave B: Equipment & Durability
+    const equipmentMap = this.state.charStats?.equipment ?? this.activeCharacter()?.equipment ?? {};
+    const equipSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Equipment & Durability' })]),
+    ]);
+
+    const equipCard = el('div', { className: 'ia-card' });
+    const slotList = el('div', { className: 'ia-form-grid' });
+    for (const slot of EQUIPMENT_SLOTS) {
+      const eq = equipmentMap?.[slot] ?? null;
+      if (eq) {
+        const dur = formatDurabilityPercent(eq.durability ?? eq.current_durability ?? 100, eq.max_durability ?? 100);
+        slotList.append(el('div', {}, [
+          el('div', { className: 'ia-progress-labels' }, [
+            el('span', { textContent: `${slot.toUpperCase()}: ${eq.name || eq.item_type || eq.id}` }),
+            el('span', { textContent: `${dur.percent}% dur` }),
+          ]),
+          progressBar(dur.percent, dur.tone),
+        ]));
+      } else {
+        slotList.append(el('div', { className: 'ia-card-meta', textContent: `${slot.toUpperCase()}: Empty` }));
+      }
+    }
+
+    const equipable = this.state.charInventory.filter(i => !i.reserved_by);
+    const eqItemSelect = el('select', { 'aria-label': 'Item to equip' }, equipable.length
+      ? equipable.map(i => el('option', { value: i.id, textContent: `${i.item_type}${i.quality ? ` [${i.quality}]` : ''}` }))
+      : [el('option', { value: '', textContent: 'No unreserved items' })]);
+    if (equipable.length && !equipable.some(i => i.id === this.equipDraft.itemId)) {
+      this.equipDraft.itemId = equipable[0].id;
+    }
+    eqItemSelect.value = this.equipDraft.itemId;
+    eqItemSelect.addEventListener('change', () => { this.equipDraft.itemId = eqItemSelect.value; });
+
+    const eqSlotSelect = el('select', { 'aria-label': 'Equipment slot' }, EQUIPMENT_SLOTS.map(s => el('option', { value: s, textContent: s })));
+    eqSlotSelect.value = this.equipDraft.slot;
+    eqSlotSelect.addEventListener('change', () => { this.equipDraft.slot = eqSlotSelect.value; });
+
+    const equipBtn = el('button', { type: 'button', className: 'plain', textContent: 'Equip Item', disabled: !charId || !this.equipDraft.itemId });
+    equipBtn.addEventListener('click', () => this.equipItem());
+
+    equipCard.append(
+      slotList,
+      el('div', { className: 'ia-form-grid' }, [
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Item' }), eqItemSelect]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Slot' }), eqSlotSelect]),
+      ]),
+      el('div', { className: 'ia-btn-row' }, [equipBtn]),
+    );
+    equipSection.append(equipCard);
+
+    // Consumable buff bar
     const consumables = this.state.consumablesCatalog.length
       ? this.state.consumablesCatalog
       : [
@@ -953,7 +1202,7 @@ class IaPanelController {
     this.craftDraft.consumeId = consSelect.value;
     consSelect.addEventListener('change', () => { this.craftDraft.consumeId = consSelect.value; });
 
-    const consumeBtn = el('button', { type: 'button', className: 'plain', textContent: 'Consume Buff', disabled: !this.state.selectedCharId });
+    const consumeBtn = el('button', { type: 'button', className: 'plain', textContent: 'Consume Buff', disabled: !charId });
     consumeBtn.addEventListener('click', () => this.consumeItem(this.craftDraft.consumeId));
 
     const buffSection = el('section', { className: 'ia-section' }, [
@@ -979,7 +1228,42 @@ class IaPanelController {
       }
     }
 
-    this.bodyEl.append(mineSection, buffSection, openSection);
+    this.bodyEl.append(mineSection, ordersSection, equipSection, buffSection, openSection);
+  }
+
+  async saveStandingOrders() {
+    const charId = this.state.selectedCharId;
+    if (!charId) return;
+    const validPriorities = this.standingOrdersDraft.priority_list.filter(p => STANDING_ORDER_TASKS.includes(p));
+    const res = await this.api(`/characters/${encodeURIComponent(charId)}/standing-orders`, {
+      method: 'PUT',
+      body: {
+        priority_list: validPriorities.length ? validPriorities : STANDING_ORDER_TASKS,
+        rest_stamina_threshold: this.standingOrdersDraft.rest_stamina_threshold,
+        miasma_retreat_threshold: this.standingOrdersDraft.miasma_retreat_threshold,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not save standing orders.', 'error');
+      return;
+    }
+    this.setBanner('Standing Orders updated for offline labor.', 'ok');
+    await this.refreshCharacterAndWorld();
+  }
+
+  async equipItem() {
+    const charId = this.state.selectedCharId;
+    if (!charId || !this.equipDraft.itemId) return;
+    const res = await this.api(`/characters/${encodeURIComponent(charId)}/equip`, {
+      method: 'POST',
+      body: { item_id: this.equipDraft.itemId, slot: this.equipDraft.slot },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not equip item.', 'error');
+      return;
+    }
+    this.setBanner(`Equipped item into ${this.equipDraft.slot} slot.`, 'ok');
+    await this.refreshCharacterAndWorld();
   }
 
   async consumeItem(consumableId) {
@@ -1007,10 +1291,11 @@ class IaPanelController {
 
     const title = contract.knowledge_variant || contract.target_knowledge || contract.type || 'Contract';
     const badge = el('span', { className: `ia-pill${tone ? ` is-${tone}` : ''}`, textContent: proj.status });
+    const wageSuffix = Number(contract.wage_pool_wu ?? 0) > 0 ? ` · Wage Pool ${Number(contract.wage_pool_wu).toFixed(1)} WU` : '';
     card.append(el('div', { className: 'ia-card-top' }, [
       el('div', {}, [
         el('div', { className: 'ia-card-title', textContent: title }),
-        el('div', { className: 'ia-card-meta', textContent: `${contract.type || 'CONTRACT'} · ${contract.contribution_mode || 'OWNER_ONLY'} · ${contract.commitment_category || 'LABOR'}` }),
+        el('div', { className: 'ia-card-meta', textContent: `${contract.type || 'CONTRACT'} · ${contract.contribution_mode || 'OWNER_ONLY'} · ${contract.commitment_category || 'LABOR'}${wageSuffix}` }),
       ]),
       badge,
     ]));
@@ -1084,14 +1369,15 @@ class IaPanelController {
     await this.refreshAll({ silent: true });
   }
 
-  // --- Tab 2: Craft + Rune Artificing + Formal Teaching --------------------
+  // --- Tab 2: Craft + Escrowed Wages + Rune Artificing + Formal Teaching ---
 
   flattenKnownVariants() {
     const out = [];
     for (const entry of this.state.knowledgeCatalog) {
+      if (!entry || entry.id === '???' || entry.redacted) continue;
       if (Array.isArray(entry.variants)) {
         for (const v of entry.variants) {
-          if (v && v.id && v.id !== '???') {
+          if (v && v.id && v.id !== '???' && !v.redacted) {
             out.push({
               ...v,
               discipline: v.discipline || entry.discipline || 'smithing',
@@ -1099,7 +1385,7 @@ class IaPanelController {
             });
           }
         }
-      } else if (entry && entry.id) {
+      } else if (entry.id) {
         out.push({
           ...entry,
           known: entry.known !== undefined ? Boolean(entry.known) : this.state.charKnowledge.has(entry.id),
@@ -1123,18 +1409,28 @@ class IaPanelController {
       this.craftDraft.quantity = Number.isInteger(n) && n >= 1 && n <= 20 ? n : 1;
     });
 
+    const wageInput = el('input', { type: 'number', min: 0, step: '1', value: this.craftDraft.wagePoolWu, 'aria-label': 'Escrowed wage pool WU' });
+    wageInput.addEventListener('change', () => {
+      const n = Number(wageInput.value);
+      this.craftDraft.wagePoolWu = Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+
     const controls = el('div', { className: 'ia-card' }, [
       el('div', { className: 'ia-form-grid' }, [
         el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Co-op Mode' }), modeSelect]),
         el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Quantity' }), qtyInput]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Wage Pool WU' }), wageInput]),
       ]),
     ]);
 
     const section = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
-        el('h3', { textContent: 'Known Craft Variants' }),
+        el('h3', { textContent: 'Known Craft, Gather & Build Variants' }),
         el('span', { className: 'ia-card-meta', textContent: `${variants.length} known` }),
       ]),
+      this.state.redactedKnowledgeSecrets > 0
+        ? el('span', { className: 'ia-secret-badge', textContent: `??? ${this.state.redactedKnowledgeSecrets} undiscovered secret variants exist` })
+        : null,
       controls,
     ]);
 
@@ -1174,6 +1470,7 @@ class IaPanelController {
         knowledge_variant: v.id,
         quantity: this.craftDraft.quantity,
         contribution_mode: this.craftDraft.contributionMode,
+        ...(this.craftDraft.wagePoolWu > 0 ? { wage_pool_wu: this.craftDraft.wagePoolWu } : {}),
         location: { zone_id: this.state.selectedZoneId || 'ironhaven' },
       }, `Declared contract for ${v.display_name || v.name || v.id}.`));
 
@@ -1181,9 +1478,9 @@ class IaPanelController {
       section.append(card);
     }
 
-    // Rune Artificing (Phase 6)
+    // Rune Artificing + Runeword resonance hints
     const runes = this.state.runesCatalog.length
-      ? this.state.runesCatalog
+      ? this.state.runesCatalog.filter(r => r && r.id !== '???' && !r.redacted)
       : [
         { id: 'rune_sharpness', name: 'Rune of Sharpness', mana_cost: 35 },
         { id: 'rune_durability', name: 'Rune of Durability', mana_cost: 30 },
@@ -1228,6 +1525,9 @@ class IaPanelController {
         el('h3', { textContent: 'Rune Artificing' }),
         stabilityPill,
       ]),
+      this.state.redactedRuneSecrets > 0
+        ? el('span', { className: 'ia-secret-badge', textContent: `??? ${this.state.redactedRuneSecrets} hidden Harmonic Runewords await discovery` })
+        : null,
       el('div', { className: 'ia-card' }, [
         el('div', { className: 'ia-form-grid' }, [
           el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Item' }), itemSelect]),
@@ -1238,7 +1538,7 @@ class IaPanelController {
       ]),
     ]);
 
-    // Formal Teaching (Phase 3)
+    // Formal Teaching
     const teachOptions = variants.length ? variants : [{ id: 'iron_sword:cast', display_name: 'Cast Iron Blade' }];
     const teachKnowSelect = el('select', { 'aria-label': 'Knowledge to teach' }, teachOptions.map(v => el('option', {
       value: v.id,
@@ -1325,18 +1625,23 @@ class IaPanelController {
     await this.refreshAll({ silent: true });
   }
 
-  // --- Tab 3: Research + Discoveries --------------------------------------
+  // --- Tab 3: Research + Relics + Runeword Clues + Hidden Discoveries ------
 
   renderResearchTab() {
     const charId = this.state.selectedCharId;
 
-    const deconSelect = el('select', { 'aria-label': 'Item to deconstruct' }, [
-      el('option', { value: 'iron_sword:cast', textContent: 'Cast Iron Blade (iron_sword:cast)' }),
-      el('option', { value: 'iron_sword:tempered', textContent: 'Tempered Iron Blade (iron_sword:tempered)' }),
-      el('option', { value: 'iron_sword:folded', textContent: 'Folded Iron Blade (iron_sword:folded)' }),
-      el('option', { value: 'iron_ingot:smelt', textContent: 'Iron Ingot (iron_ingot:smelt)' }),
-    ]);
-    deconSelect.value = this.researchDraft.deconstructItem;
+    // Deconstruction (items + excavated unidentified relics)
+    const relicItems = this.state.charInventory.filter(i => String(i.item_type || '').startsWith('relic_'));
+    const deconOptions = [
+      { value: 'iron_sword:cast', label: 'Cast Iron Blade (iron_sword:cast)' },
+      { value: 'iron_sword:tempered', label: 'Tempered Iron Blade (iron_sword:tempered)' },
+      { value: 'iron_sword:folded', label: 'Folded Iron Blade (iron_sword:folded)' },
+      { value: 'iron_ingot:smelt', label: 'Iron Ingot (iron_ingot:smelt)' },
+      ...relicItems.map(r => ({ value: r.item_type, label: `Relic: ${r.item_type} (Analysis Bench)` })),
+    ];
+    const deconSelect = el('select', { 'aria-label': 'Item or relic to deconstruct' }, deconOptions.map(o => el('option', { value: o.value, textContent: o.label })));
+    deconSelect.value = deconOptions.some(o => o.value === this.researchDraft.deconstructItem) ? this.researchDraft.deconstructItem : deconOptions[0].value;
+    this.researchDraft.deconstructItem = deconSelect.value;
     deconSelect.addEventListener('change', () => { this.researchDraft.deconstructItem = deconSelect.value; });
 
     const deconBtn = el('button', { type: 'button', textContent: 'Start Deconstruction', disabled: !charId });
@@ -1350,7 +1655,7 @@ class IaPanelController {
     }, `Started deconstruction of ${this.researchDraft.deconstructItem}.`));
 
     const deconSection = el('section', { className: 'ia-section' }, [
-      el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Deconstruction Analysis' })]),
+      el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Deconstruction & Relic Analysis' })]),
       el('div', { className: 'ia-card' }, [
         el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Specimen' }), deconSelect]),
         el('div', { className: 'ia-btn-row' }, [deconBtn]),
@@ -1403,19 +1708,19 @@ class IaPanelController {
 
     const journalSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
-        el('h3', { textContent: 'Research Journal' }),
-        el('span', { className: 'ia-card-meta', textContent: `${this.state.researchJournal.length} trials` }),
+        el('h3', { textContent: 'Research Journal & Runeword Clues' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.researchJournal.length} entries` }),
       ]),
     ]);
     if (!this.state.researchJournal.length) {
-      journalSection.append(el('div', { className: 'ia-empty', textContent: 'No experimental trials logged yet.' }));
+      journalSection.append(el('div', { className: 'ia-empty', textContent: 'No experimental trials or harmonic runeword clues logged yet.' }));
     } else {
       for (const trial of this.state.researchJournal.slice(0, 8)) {
         const obs = Array.isArray(trial.observations) ? trial.observations : (trial.observation ? [trial.observation] : []);
         const produced = Array.isArray(trial.research_materials_produced) ? trial.research_materials_produced : [];
         journalSection.append(el('article', { className: 'ia-card' }, [
           el('div', { className: 'ia-card-top' }, [
-            el('div', { className: 'ia-card-title', textContent: trial.target_knowledge || trial.knowledge_id || `Trial ${String(trial.trial_id || trial.id || '').slice(0, 8)}` }),
+            el('div', { className: 'ia-card-title', textContent: trial.target_knowledge || trial.knowledge_id || `Journal ${String(trial.trial_id || trial.id || '').slice(0, 8)}` }),
             el('span', { className: 'ia-card-meta', textContent: trial.created_at ? new Date(trial.created_at).toLocaleTimeString() : '' }),
           ]),
           obs.length ? el('ul', { className: 'ia-journal-obs' }, obs.map(line => el('li', { textContent: String(line) }))) : null,
@@ -1427,17 +1732,21 @@ class IaPanelController {
     }
 
     const variantDiscs = this.state.charDiscoveries?.variant_discoveries ?? [];
+    const totalRedacted = this.state.redactedKnowledgeSecrets + this.state.redactedRuneSecrets;
     const discSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
-        el('h3', { textContent: 'Variant Discoveries' }),
-        el('span', { className: 'ia-card-meta', textContent: `${variantDiscs.length} discovered` }),
+        el('h3', { textContent: 'Discoveries & Hidden Lore' }),
+        el('span', { className: 'ia-card-meta', textContent: `${variantDiscs.length} found` }),
       ]),
+      totalRedacted > 0
+        ? el('span', { className: 'ia-secret-badge', textContent: `??? ${totalRedacted} undiscovered secret techniques & runewords` })
+        : null,
       variantDiscs.length
         ? el('div', { className: 'ia-mat-list' }, variantDiscs.map(d => el('span', {
           className: 'ia-mat-tag is-ok',
           textContent: `${d.variant_id || d.id} (${d.discovered_via || 'FOUND'})`,
         })))
-        : el('div', { className: 'ia-empty', textContent: 'Discover hidden variants through crafting, encounters, and experimental clues.' }),
+        : el('div', { className: 'ia-empty', textContent: 'Discover hidden variants through dual-discipline crafting, phenomena, and relic analysis.' }),
     ]);
 
     const unlearned = this.flattenKnownVariants().filter(v => !v.known);
@@ -1507,7 +1816,7 @@ class IaPanelController {
     await this.refreshCharacterAndWorld();
   }
 
-  // --- Tab 4: Civic (Chalice + Raids/Prep/Walls + Multi-Region Travel) -----
+  // --- Tab 4: Civic (Chalice, Armory, Raids, Ruins/Anomalies, Rings, Great Works) ---
 
   renderCivicTab() {
     const charId = this.state.selectedCharId;
@@ -1554,7 +1863,46 @@ class IaPanelController {
       ]),
     ]);
 
-    // Raid countdown + Threat & Recent Raids
+    // Wave B: Civic Armory & Minuteman Garrison
+    const armory = this.state.zoneArmory ?? {};
+    const donatable = this.state.charInventory.filter(i => !i.reserved_by);
+    const armSelect = el('select', { 'aria-label': 'Item to donate to Civic Armory' }, donatable.length
+      ? donatable.map(i => el('option', { value: i.id, textContent: `${i.item_type}${i.quality ? ` [${i.quality}]` : ''}` }))
+      : [el('option', { value: '', textContent: 'No unreserved items' })]);
+    if (donatable.length && !donatable.some(i => i.id === this.civicDraft.armoryItemId)) {
+      this.civicDraft.armoryItemId = donatable[0].id;
+    }
+    armSelect.value = this.civicDraft.armoryItemId;
+    armSelect.addEventListener('change', () => { this.civicDraft.armoryItemId = armSelect.value; });
+
+    const mmCheck = el('input', { type: 'checkbox', checked: this.civicDraft.minutemanOptIn });
+    mmCheck.addEventListener('change', () => { this.civicDraft.minutemanOptIn = mmCheck.checked; });
+
+    const donateBtn = el('button', { type: 'button', className: 'plain', textContent: 'Donate to Armory', disabled: !charId || !this.civicDraft.armoryItemId });
+    donateBtn.addEventListener('click', () => this.donateToArmory());
+
+    const armorySection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Civic Armory & Minutemen' }),
+        el('span', { className: 'ia-pill is-good', textContent: `Def ${Number(armory.defense_rating ?? armory.armory_defense_rating ?? 0).toFixed(0)}` }),
+      ]),
+      el('div', { className: 'ia-card' }, [
+        el('dl', { className: 'ia-kv' }, [
+          el('dt', { textContent: 'Armory Items' }),
+          el('dd', { textContent: String(Array.isArray(armory.items) ? armory.items.length : Number(armory.item_count ?? 0)) }),
+          el('dt', { textContent: 'Minuteman Defenders' }),
+          el('dd', { textContent: String(armory.minuteman_count ?? 0) }),
+        ]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Gear' }), armSelect]),
+        el('label', { className: 'ia-checkbox-row' }, [
+          mmCheck,
+          el('span', { textContent: 'Enroll in voluntary Minuteman Garrison (real combat risk during raids)' }),
+        ]),
+        el('div', { className: 'ia-btn-row' }, [donateBtn]),
+      ]),
+    ]);
+
+    // Raid Watch
     const raid = this.state.nextRaid;
     const raidTime = raid?.scheduled_at || raid?.next_raid_at || null;
     const raidLabel = raidTime
@@ -1576,11 +1924,73 @@ class IaPanelController {
           el('dt', { textContent: 'Target Zone' }),
           el('dd', { textContent: raid?.zone_id || this.state.selectedZoneId || 'ironhaven' }),
         ]),
-        el('div', { className: 'ia-card-meta', textContent: 'Keep the Chalice charged and perimeter walls repaired before Demonspawn waves strike.' }),
       ]),
     ]);
 
-    // Multi-Region Travel & Miasma Reclamation (Phase 5)
+    // Wave C: Buried Ruins & Miasma Anomalies
+    const ruinsSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Frontier Ruins & Miasma Anomalies' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.zoneRuins.length} ruins · ${this.state.zoneAnomalies.length} anomalies` }),
+      ]),
+    ]);
+    if (!this.state.zoneRuins.length && !this.state.zoneAnomalies.length) {
+      ruinsSection.append(el('div', { className: 'ia-empty', textContent: 'No active ruins or Miasma anomalies detected in this zone.' }));
+    }
+    for (const ruin of this.state.zoneRuins) {
+      const excBtn = el('button', { type: 'button', textContent: 'Excavate Ruin', disabled: !charId });
+      excBtn.addEventListener('click', () => this.excavateRuin(ruin.id));
+      ruinsSection.append(el('article', { className: 'ia-card' }, [
+        el('div', { className: 'ia-card-top' }, [
+          el('div', { className: 'ia-card-title', textContent: ruin.name || ruin.id }),
+          el('span', { className: 'ia-pill', textContent: `Storey ${ruin.min_storey ?? -1}` }),
+        ]),
+        ruin.lore_fragment ? el('div', { className: 'ia-card-meta', textContent: ruin.lore_fragment }) : null,
+        el('div', { className: 'ia-btn-row' }, [excBtn]),
+      ]));
+    }
+    for (const anom of this.state.zoneAnomalies) {
+      ruinsSection.append(el('article', { className: 'ia-card is-warn' }, [
+        el('div', { className: 'ia-card-top' }, [
+          el('div', { className: 'ia-card-title', textContent: anom.name || anom.type || anom.id }),
+          el('span', { className: 'ia-pill is-warn', textContent: 'ANOMALY' }),
+        ]),
+        anom.description ? el('div', { className: 'ia-card-meta', textContent: anom.description }) : null,
+      ]));
+    }
+
+    // Wave D: National Great Works
+    const gwSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'National Great Works' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.greatWorks.length} projects` }),
+      ]),
+    ]);
+    if (!this.state.greatWorks.length) {
+      gwSection.append(el('div', { className: 'ia-empty', textContent: 'No Great Works registered yet.' }));
+    } else {
+      for (const gw of this.state.greatWorks) {
+        const effCur = Number(gw.effort_invested ?? 0);
+        const effReq = Number(gw.effort_required ?? 1000);
+        const gwPct = effReq > 0 ? Math.min(100, Math.round((effCur / effReq) * 100)) : 0;
+        const contribBtn = el('button', { type: 'button', textContent: 'Contribute Effort', disabled: !charId || gw.status === 'completed' });
+        contribBtn.addEventListener('click', () => this.contributeGreatWork(gw.id, gw.name || gw.id));
+        const fundBtn = el('button', { type: 'button', className: 'plain', textContent: `Fund ${this.civicDraft.greatWorkFundWu} WU`, disabled: !charId || gw.status === 'completed' });
+        fundBtn.addEventListener('click', () => this.fundGreatWork(gw.id, gw.name || gw.id));
+
+        gwSection.append(el('article', { className: `ia-card${gw.status === 'completed' ? ' is-good' : ''}` }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', { className: 'ia-card-title', textContent: gw.name || gw.id }),
+            el('span', { className: 'ia-pill', textContent: `Stage ${gw.current_stage ?? 1} · ${gwPct}%` }),
+          ]),
+          progressBar(gwPct, gw.status === 'completed' ? 'sage' : ''),
+          el('div', { className: 'ia-card-meta', textContent: `Treasury Funded: ${Number(gw.treasury_funded_wu ?? 0).toFixed(0)} WU · Effort ${effCur.toFixed(0)}/${effReq.toFixed(0)}` }),
+          el('div', { className: 'ia-btn-row' }, [contribBtn, fundBtn]),
+        ]));
+      }
+    }
+
+    // Multi-Region Travel & Procedural Frontier Rings (Phase 5 + Wave D)
     const regions = this.state.regions.length
       ? this.state.regions
       : [
@@ -1588,14 +1998,18 @@ class IaPanelController {
         { id: 'ashen_frontier', name: 'Ashen Frontier', status: 'frontier', miasma_baseline: 0.65 },
         { id: 'mithril_deep', name: 'Mithril Deep', status: 'miasma_locked', miasma_baseline: 0.85 },
       ];
+    const nextRingBtn = el('button', { type: 'button', className: 'plain', textContent: 'Survey Next Frontier Ring', disabled: !charId });
+    nextRingBtn.addEventListener('click', () => this.generateNextFrontierRing());
+
     const regionSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
-        el('h3', { textContent: 'Regions & Miasma Reclamation' }),
-        el('span', { className: 'ia-card-meta', textContent: `${regions.length} shards` }),
+        el('h3', { textContent: 'Regions & Endless Frontier Rings' }),
+        el('span', { className: 'ia-card-meta', textContent: `${regions.length} core · ${this.state.frontierRings.length} rings` }),
       ]),
+      el('div', { className: 'ia-btn-row' }, [nextRingBtn]),
     ]);
-    for (const reg of regions) {
-      const regId = reg.slug || reg.id;
+    for (const reg of [...regions, ...this.state.frontierRings]) {
+      const regId = reg.region_id || reg.slug || reg.id;
       const mBase = Number(reg.miasma_baseline ?? reg.ambient_miasma ?? 0);
       const mPct = mBase > 0 && mBase <= 1 ? (mBase * 100).toFixed(0) : mBase.toFixed(0);
       const reclaimBtn = el('button', { type: 'button', className: 'plain', textContent: 'Reclaim Territory', disabled: !charId });
@@ -1607,7 +2021,7 @@ class IaPanelController {
       regionSection.append(el('article', { className: 'ia-card' }, [
         el('div', { className: 'ia-card-top' }, [
           el('div', {}, [
-            el('div', { className: 'ia-card-title', textContent: reg.name || regId }),
+            el('div', { className: 'ia-card-title', textContent: reg.name || (reg.ring_number ? `Frontier Ring ${reg.ring_number}` : regId) }),
             el('div', { className: 'ia-card-meta', textContent: `Region: ${regId} · Baseline Miasma ${mPct}%` }),
           ]),
           el('span', { className: 'ia-pill', textContent: reg.status || 'OPEN' }),
@@ -1616,7 +2030,93 @@ class IaPanelController {
       ]));
     }
 
-    this.bodyEl.append(chaliceSection, raidSection, regionSection);
+    this.bodyEl.append(chaliceSection, armorySection, raidSection, ruinsSection, gwSection, regionSection);
+  }
+
+  async donateToArmory() {
+    const charId = this.state.selectedCharId;
+    if (!charId || !this.civicDraft.armoryItemId) return;
+    const zoneId = this.state.selectedZoneId || 'ironhaven';
+    const res = await this.api(`/world/zones/${encodeURIComponent(zoneId)}/armory`, {
+      method: 'POST',
+      body: {
+        character_id: charId,
+        item_id: this.civicDraft.armoryItemId,
+        minuteman_opt_in: this.civicDraft.minutemanOptIn,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Armory donation failed.', 'error');
+      return;
+    }
+    this.setBanner('Donated gear to the Civic Armory!', 'ok');
+    await this.refreshAll({ silent: true });
+  }
+
+  async excavateRuin(ruinId) {
+    const res = await this.api('/contracts/excavate', {
+      method: 'POST',
+      body: {
+        character_id: this.state.selectedCharId,
+        zone_id: this.state.selectedZoneId || 'ironhaven',
+        ruin_id: ruinId,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not excavate ruin.', 'error');
+      return;
+    }
+    this.setBanner(`Started Ruin Excavation (${ruinId})!`, 'ok');
+    this.selectTab('contracts');
+    await this.refreshAll({ silent: true });
+  }
+
+  async contributeGreatWork(workId, label) {
+    const res = await this.api(`/world/great-works/${encodeURIComponent(workId)}/contribute`, {
+      method: 'POST',
+      body: {
+        character_id: this.state.selectedCharId,
+        zone_id: this.state.selectedZoneId || 'ironhaven',
+        effort: 25,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not contribute to Great Work.', 'error');
+      return;
+    }
+    this.setBanner(`Contributed effort to ${label}!`, 'ok');
+    await this.refreshAll({ silent: true });
+  }
+
+  async fundGreatWork(workId, label) {
+    const res = await this.api(`/world/great-works/${encodeURIComponent(workId)}/fund`, {
+      method: 'POST',
+      body: {
+        character_id: this.state.selectedCharId,
+        zone_id: this.state.selectedZoneId || 'ironhaven',
+        amount_wu: this.civicDraft.greatWorkFundWu,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Treasury funding failed.', 'error');
+      return;
+    }
+    this.setBanner(`Funded ${label} from Civic Treasury!`, 'ok');
+    await this.refreshAll({ silent: true });
+  }
+
+  async generateNextFrontierRing() {
+    const nextRing = Math.max(4, ...this.state.frontierRings.map(r => Number(r.ring_number ?? 3) + 1));
+    const res = await this.api('/world/frontier-rings', {
+      method: 'POST',
+      body: { ring_number: nextRing, character_id: this.state.selectedCharId },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not chart frontier ring.', 'error');
+      return;
+    }
+    this.setBanner(`Charted Procedural Frontier Ring ${nextRing}!`, 'ok');
+    await this.refreshAll({ silent: true });
   }
 
   async refillChalice() {
@@ -1671,7 +2171,7 @@ class IaPanelController {
     await this.refreshAll({ silent: true });
   }
 
-  // --- Tab 5: Market (WU Listings, Buy, List, Direct Transfer, History) ----
+  // --- Tab 5: Market + Commission Buy Orders -------------------------------
 
   renderMarketTab() {
     const charId = this.state.selectedCharId;
@@ -1687,8 +2187,8 @@ class IaPanelController {
           el('dd', { textContent: `${wu.toFixed(2)} WU` }),
           el('dt', { textContent: 'Total WU Supply' }),
           el('dd', { textContent: `${Number(eco.total_wu_supply ?? eco.total_supply_wu ?? 0).toFixed(1)} WU` }),
-          el('dt', { textContent: 'Active Market Listings' }),
-          el('dd', { textContent: String(this.state.marketListings.length) }),
+          el('dt', { textContent: 'Active Listings / Commissions' }),
+          el('dd', { textContent: `${this.state.marketListings.length} / ${this.state.commissions.length}` }),
         ]),
       ]),
     ]);
@@ -1722,8 +2222,63 @@ class IaPanelController {
       }
     }
 
-    // List an item for sale
+    // Wave B: Commission Buy Orders
     const sellable = this.state.charInventory.filter(i => !i.reserved_by);
+    const commFulfillSelect = el('select', { 'aria-label': 'Inventory item for commission fulfillment' }, sellable.length
+      ? sellable.map(i => el('option', { value: i.id, textContent: `${i.item_type} [${i.quality || 'COMMON'}]` }))
+      : [el('option', { value: '', textContent: 'No items to fulfill with' })]);
+    if (sellable.length && !sellable.some(i => i.id === this.marketDraft.commFulfillItemId)) {
+      this.marketDraft.commFulfillItemId = sellable[0].id;
+    }
+    commFulfillSelect.value = this.marketDraft.commFulfillItemId;
+    commFulfillSelect.addEventListener('change', () => { this.marketDraft.commFulfillItemId = commFulfillSelect.value; });
+
+    const commSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Commission Buy Orders' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.commissions.length} open` }),
+      ]),
+    ]);
+    if (!this.state.commissions.length) {
+      commSection.append(el('div', { className: 'ia-empty', textContent: 'No open buyer-escrowed commissions.' }));
+    } else {
+      commSection.append(el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Fulfill With' }), commFulfillSelect]));
+      for (const comm of this.state.commissions) {
+        const fulfillBtn = el('button', { type: 'button', textContent: `Fulfill (${Number(comm.price_wu ?? comm.escrow_wu ?? 0).toFixed(1)} WU)`, disabled: !charId || !this.marketDraft.commFulfillItemId });
+        fulfillBtn.addEventListener('click', () => this.fulfillCommission(comm.id));
+        commSection.append(el('article', { className: 'ia-card' }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', {}, [
+              el('div', { className: 'ia-card-title', textContent: `${comm.item_type} (${comm.min_quality || 'COMMON'}+)` }),
+              el('div', { className: 'ia-card-meta', textContent: comm.required_rune ? `Required Rune: ${comm.required_rune}` : 'No rune required' }),
+            ]),
+            el('span', { className: 'ia-pill is-good', textContent: `${Number(comm.price_wu ?? comm.escrow_wu ?? 0).toFixed(1)} WU` }),
+          ]),
+          el('div', { className: 'ia-btn-row' }, [fulfillBtn]),
+        ]));
+      }
+    }
+
+    const cItemInput = el('input', { type: 'text', value: this.marketDraft.commItemType, 'aria-label': 'Requested item type' });
+    cItemInput.addEventListener('input', () => { this.marketDraft.commItemType = cItemInput.value.trim(); });
+    const cQualSelect = el('select', { 'aria-label': 'Minimum quality' }, QUALITY_TIERS.map(q => el('option', { value: q, textContent: q })));
+    cQualSelect.value = this.marketDraft.commMinQuality;
+    cQualSelect.addEventListener('change', () => { this.marketDraft.commMinQuality = cQualSelect.value; });
+    const cPriceInput = el('input', { type: 'number', min: 1, step: '5', value: this.marketDraft.commPriceWu, 'aria-label': 'Escrow price WU' });
+    cPriceInput.addEventListener('change', () => { this.marketDraft.commPriceWu = Math.max(1, Number(cPriceInput.value) || 10); });
+    const postCommBtn = el('button', { type: 'button', className: 'plain', textContent: 'Post Commission Order', disabled: !charId });
+    postCommBtn.addEventListener('click', () => this.createCommission());
+
+    commSection.append(el('div', { className: 'ia-card' }, [
+      el('div', { className: 'ia-form-grid' }, [
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Want Item' }), cItemInput]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Min Quality' }), cQualSelect]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Escrow WU' }), cPriceInput]),
+      ]),
+      el('div', { className: 'ia-btn-row' }, [postCommBtn]),
+    ]));
+
+    // List item for sale
     const sellSelect = el('select', { 'aria-label': 'Item to list' }, sellable.length
       ? sellable.map(i => el('option', { value: i.id, textContent: `${i.item_type} x${i.quantity ?? 1} (${i.quality || 'COMMON'})` }))
       : [el('option', { value: '', textContent: 'No unreserved items in inventory' })]);
@@ -1779,7 +2334,6 @@ class IaPanelController {
       ]),
     ]);
 
-    // Market History
     const histSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
         el('h3', { textContent: 'Recent Market Trades' }),
@@ -1799,7 +2353,39 @@ class IaPanelController {
       }
     }
 
-    this.bodyEl.append(summarySection, listingsSection, listSection, transferSection, histSection);
+    this.bodyEl.append(summarySection, listingsSection, commSection, listSection, transferSection, histSection);
+  }
+
+  async createCommission() {
+    const res = await this.api('/market/commissions', {
+      method: 'POST',
+      body: {
+        character_id: this.state.selectedCharId,
+        item_type: this.marketDraft.commItemType || 'iron_sword',
+        min_quality: this.marketDraft.commMinQuality,
+        price_wu: this.marketDraft.commPriceWu,
+        ...(this.marketDraft.commRequiredRune ? { required_rune: this.marketDraft.commRequiredRune } : {}),
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not post commission.', 'error');
+      return;
+    }
+    this.setBanner('Commission order escrowed on the Noticeboard!', 'ok');
+    await this.refreshAll({ silent: true });
+  }
+
+  async fulfillCommission(commissionId) {
+    const res = await this.api(`/market/commissions/${encodeURIComponent(commissionId)}/fulfill`, {
+      method: 'POST',
+      body: { character_id: this.state.selectedCharId, item_id: this.marketDraft.commFulfillItemId },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not fulfill commission.', 'error');
+      return;
+    }
+    this.setBanner('Commission fulfilled — escrowed WU paid out!', 'ok');
+    await this.refreshAll({ silent: true });
   }
 
   async buyListing(listingId, label) {
@@ -1855,7 +2441,7 @@ class IaPanelController {
     await this.refreshAll({ silent: true });
   }
 
-  // --- Tab 6: Governance (Offices, Treasury, Elections, Policies) ----------
+  // --- Tab 6: Governance (Offices, Elections + Nominate, Bounties, Policies) ---
 
   renderGovernanceTab() {
     const charId = this.state.selectedCharId;
@@ -1875,6 +2461,44 @@ class IaPanelController {
         ]),
       ]),
     ]);
+
+    // Wave A: Treasury Spending Bounties (Noticeboard)
+    const bountySection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Noticeboard Bounties' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.bounties.length} active` }),
+      ]),
+    ]);
+    if (!this.state.bounties.length) {
+      bountySection.append(el('div', { className: 'ia-empty', textContent: 'No Treasury bounties posted right now.' }));
+    } else {
+      for (const b of this.state.bounties) {
+        const claimBtn = el('button', { type: 'button', textContent: `Claim (${Number(b.reward_wu ?? 0).toFixed(1)} WU)`, disabled: !charId || b.status === 'exhausted' });
+        claimBtn.addEventListener('click', () => this.claimBounty(b.id, b.title || b.id));
+        bountySection.append(el('article', { className: 'ia-card is-good' }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', { className: 'ia-card-title', textContent: b.title || b.target_type || 'Civic Bounty' }),
+            el('span', { className: 'ia-pill is-good', textContent: `${Number(b.reward_wu ?? 0).toFixed(1)} WU` }),
+          ]),
+          el('div', { className: 'ia-btn-row' }, [claimBtn]),
+        ]));
+      }
+    }
+
+    const bTitleInput = el('input', { type: 'text', value: this.govDraft.bountyTitle, 'aria-label': 'Bounty title' });
+    bTitleInput.addEventListener('input', () => { this.govDraft.bountyTitle = bTitleInput.value; });
+    const bRewardInput = el('input', { type: 'number', min: 1, step: '5', value: this.govDraft.bountyRewardWu, 'aria-label': 'Bounty reward WU' });
+    bRewardInput.addEventListener('change', () => { this.govDraft.bountyRewardWu = Math.max(1, Number(bRewardInput.value) || 10); });
+    const postBountyBtn = el('button', { type: 'button', className: 'plain', textContent: 'Post Treasury Bounty', disabled: !charId });
+    postBountyBtn.addEventListener('click', () => this.createBounty());
+
+    bountySection.append(el('div', { className: 'ia-card' }, [
+      el('div', { className: 'ia-form-grid' }, [
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Bounty' }), bTitleInput]),
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Reward WU' }), bRewardInput]),
+      ]),
+      el('div', { className: 'ia-btn-row' }, [postBountyBtn]),
+    ]));
 
     const officesSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Civic Offices' })]),
@@ -1908,17 +2532,20 @@ class IaPanelController {
           btn.addEventListener('click', () => this.castVote(election.id, candId, candName));
           voteBtns.append(btn);
         }
+        const nomBtn = el('button', { type: 'button', textContent: 'Nominate Self', disabled: !charId });
+        nomBtn.addEventListener('click', () => this.nominateSelf(election.id));
+        voteBtns.append(nomBtn);
+
         elecSection.append(el('article', { className: 'ia-card' }, [
           el('div', { className: 'ia-card-top' }, [
             el('div', { className: 'ia-card-title', textContent: election.office_title || election.title || `Election ${String(election.id).slice(0, 8)}` }),
             el('span', { className: 'ia-pill', textContent: election.status || 'OPEN' }),
           ]),
-          voteBtns.childElementCount ? voteBtns : el('div', { className: 'ia-card-meta', textContent: 'Nominations open.' }),
+          voteBtns,
         ]));
       }
     }
 
-    // Propose policy (bounded 0-25% tax check)
     const polSelect = el('select', { 'aria-label': 'Policy type' }, POLICY_TYPES.map(p => el('option', { value: p.id, textContent: p.label })));
     polSelect.value = this.govDraft.policyType;
     polSelect.addEventListener('change', () => {
@@ -1967,7 +2594,52 @@ class IaPanelController {
       ]));
     }
 
-    this.bodyEl.append(treasSection, officesSection, elecSection, polSection);
+    this.bodyEl.append(treasSection, bountySection, officesSection, elecSection, polSection);
+  }
+
+  async createBounty() {
+    const res = await this.api('/governance/bounties', {
+      method: 'POST',
+      body: {
+        character_id: this.state.selectedCharId,
+        zone_id: this.state.selectedZoneId || 'ironhaven',
+        title: this.govDraft.bountyTitle || 'Civic Work Bounty',
+        target_type: this.govDraft.bountyTargetType,
+        reward_wu: this.govDraft.bountyRewardWu,
+      },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not post bounty.', 'error');
+      return;
+    }
+    this.setBanner('Treasury bounty posted to the Noticeboard!', 'ok');
+    await this.refreshZone();
+  }
+
+  async claimBounty(bountyId, label) {
+    const res = await this.api(`/governance/bounties/${encodeURIComponent(bountyId)}/claim`, {
+      method: 'POST',
+      body: { character_id: this.state.selectedCharId },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Could not claim bounty.', 'error');
+      return;
+    }
+    this.setBanner(`Claimed bounty: ${label}!`, 'ok');
+    await this.refreshAll({ silent: true });
+  }
+
+  async nominateSelf(electionId) {
+    const res = await this.api(`/governance/elections/${encodeURIComponent(electionId)}/nominate`, {
+      method: 'POST',
+      body: { character_id: this.state.selectedCharId },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Nomination rejected.', 'error');
+      return;
+    }
+    this.setBanner('Entered election ballot as candidate!', 'ok');
+    await this.refreshZone();
   }
 
   async castVote(electionId, candidateId, candidateName) {
@@ -2004,10 +2676,13 @@ class IaPanelController {
     await this.refreshZone();
   }
 
-  // --- Tab 7: Legacy (Skillpoints, Knowledge Library, Audit, Retirement) ---
+  // --- Tab 7: Legacy (Skillpoints, Echoes, Heirlooms, Transmog, Chronicle, Retirement) ---
 
   renderLegacyTab() {
     const sp = this.state.skillpoints ?? {};
+    const activeChar = this.activeCharacter();
+    const charId = this.state.selectedCharId;
+
     const bankSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Skillpoints Bank' })]),
       el('div', { className: 'ia-card' }, [
@@ -2025,6 +2700,112 @@ class IaPanelController {
         ]),
       ]),
     ]);
+
+    // Wave C: Ancestral Soul Echoes
+    const echoSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Ancestral Soul Echoes' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.soulEchoes.length} echoes` }),
+      ]),
+    ]);
+    if (!this.state.soulEchoes.length) {
+      echoSection.append(el('div', { className: 'ia-empty', textContent: 'Veteran masters and heroic defenders leave Soul Echoes to attune to future lineages.' }));
+    } else {
+      for (const echo of this.state.soulEchoes.slice(0, 6)) {
+        echoSection.append(el('div', { className: 'ia-card is-good' }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', { className: 'ia-card-title', textContent: echo.name || echo.character_name || 'Ancestral Echo' }),
+            el('span', { className: 'ia-pill is-good', textContent: echo.discipline || 'LEGACY' }),
+          ]),
+          echo.bonus ? el('div', { className: 'ia-card-meta', textContent: typeof echo.bonus === 'string' ? echo.bonus : JSON.stringify(echo.bonus) }) : null,
+        ]));
+      }
+    }
+
+    // Wave C: Fabled Heirlooms
+    const heirloomSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Fabled Heirlooms' }),
+        el('span', { className: 'ia-card-meta', textContent: `${this.state.heirlooms.length} awakened` }),
+      ]),
+    ]);
+    if (!this.state.heirlooms.length) {
+      heirloomSection.append(el('div', { className: 'ia-empty', textContent: 'Superior+ tools and weapons awaken as Fabled Heirlooms across generations of use.' }));
+    } else {
+      for (const h of this.state.heirlooms.slice(0, 6)) {
+        heirloomSection.append(el('div', { className: 'ia-card' }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', { className: 'ia-card-title', textContent: h.name || h.item_type || 'Fabled Heirloom' }),
+            el('span', { className: 'ia-pill', textContent: h.quality || 'SUPERIOR' }),
+          ]),
+          el('div', { className: 'ia-card-meta', textContent: `Forged by ${h.forged_by || 'Unknown'} · ${h.contracts_completed ?? 0} contracts · ${h.raids_defended ?? 0} raids` }),
+        ]));
+      }
+    }
+
+    // Wave C: Mid-Life Transmogrification (only lists public + discovered species, never leaks undiscovered secrets)
+    const speciesList = this.state.speciesCatalog.length
+      ? this.state.speciesCatalog
+      : [
+        { id: 'human', name: 'Human' },
+        { id: 'orc', name: 'Orc' },
+        { id: 'aetherwing_avian', name: 'Aetherwing Avian' },
+        { id: 'ironhoof_strider', name: 'Ironhoof Strider' },
+      ];
+    const spSelect = el('select', { 'aria-label': 'Target species for transmogrification' }, speciesList.map(s => el('option', {
+      value: s.id,
+      textContent: s.name || s.id,
+    })));
+    if (!speciesList.some(s => s.id === this.legacyDraft.transmogTarget)) {
+      this.legacyDraft.transmogTarget = speciesList[0].id;
+    }
+    spSelect.value = this.legacyDraft.transmogTarget;
+    spSelect.addEventListener('change', () => { this.legacyDraft.transmogTarget = spSelect.value; });
+
+    const transmogCheck = el('input', { type: 'checkbox', checked: this.transmogConfirmed });
+    const transmogBtn = el('button', { type: 'button', className: 'ia-danger', textContent: 'Begin Transmogrification', disabled: !charId || !this.transmogConfirmed });
+    transmogCheck.addEventListener('change', () => {
+      this.transmogConfirmed = transmogCheck.checked;
+      transmogBtn.disabled = !charId || !this.transmogConfirmed;
+    });
+    transmogBtn.addEventListener('click', () => this.performTransmogrification());
+
+    const transmogSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Transmogrification Ritual' })]),
+      this.state.redactedSpeciesSecrets > 0
+        ? el('span', { className: 'ia-secret-badge', textContent: `??? ${this.state.redactedSpeciesSecrets} deed-locked lineages remain hidden` })
+        : null,
+      el('div', { className: 'ia-card is-warn' }, [
+        el('div', { className: 'ia-form-row' }, [el('label', { textContent: 'Target Form' }), spSelect]),
+        el('label', { className: 'ia-checkbox-row' }, [
+          transmogCheck,
+          el('span', { textContent: 'I accept the Chalice-scaled mutation and mortal failure risk of this ritual.' }),
+        ]),
+        el('div', { className: 'ia-btn-row' }, [transmogBtn]),
+      ]),
+    ]);
+
+    // Wave D: Living Nation Chronicle
+    const chronHref = `${this.apiBase || '/api/ia'}/world/chronicle.md`;
+    const chronSection = el('section', { className: 'ia-section' }, [
+      el('div', { className: 'ia-section-head' }, [
+        el('h3', { textContent: 'Living Nation Chronicle' }),
+        el('a', { className: 'ia-link-btn', href: chronHref, target: '_blank', rel: 'noopener', textContent: 'Export .md' }),
+      ]),
+    ]);
+    if (!this.state.chronicle.length) {
+      chronSection.append(el('div', { className: 'ia-empty', textContent: 'No chronicle milestones recorded yet.' }));
+    } else {
+      for (const entry of this.state.chronicle.slice(0, 6)) {
+        chronSection.append(el('div', { className: 'ia-card' }, [
+          el('div', { className: 'ia-card-top' }, [
+            el('div', { className: 'ia-card-title', textContent: entry.title || entry.category || 'Milestone' }),
+            el('span', { className: 'ia-pill', textContent: entry.category || 'HISTORY' }),
+          ]),
+          entry.summary ? el('div', { className: 'ia-card-meta', textContent: entry.summary }) : null,
+        ]));
+      }
+    }
 
     const libSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [
@@ -2067,7 +2848,6 @@ class IaPanelController {
       }
     }
 
-    const activeChar = this.activeCharacter();
     const retireCheck = el('input', { type: 'checkbox', checked: this.retireConfirmed });
     const retireBtn = el('button', {
       type: 'button',
@@ -2084,7 +2864,7 @@ class IaPanelController {
     const retireSection = el('section', { className: 'ia-section' }, [
       el('div', { className: 'ia-section-head' }, [el('h3', { textContent: 'Voluntary Retirement' })]),
       el('div', { className: 'ia-card is-bad' }, [
-        el('p', { className: 'ia-card-meta', textContent: 'Retiring permanently concludes this character\'s mortal life, refunds pre-loaded Skillpoints, and converts earned progression into banked Skillpoints for future generations.' }),
+        el('p', { className: 'ia-card-meta', textContent: 'Retiring permanently concludes this character\'s mortal life, refunds invested Skillpoints, and converts earned progression (120+ WU) into banked Skillpoints.' }),
         el('label', { className: 'ia-checkbox-row' }, [
           retireCheck,
           el('span', { textContent: 'I understand retirement is permanent and cannot be undone.' }),
@@ -2093,7 +2873,23 @@ class IaPanelController {
       ]),
     ]);
 
-    this.bodyEl.append(bankSection, libSection, auditSection, retireSection);
+    this.bodyEl.append(bankSection, echoSection, heirloomSection, transmogSection, chronSection, libSection, auditSection, retireSection);
+  }
+
+  async performTransmogrification() {
+    const charId = this.state.selectedCharId;
+    if (!charId || !this.transmogConfirmed) return;
+    const res = await this.api(`/characters/${encodeURIComponent(charId)}/transmogrify`, {
+      method: 'POST',
+      body: { target_species: this.legacyDraft.transmogTarget },
+    });
+    if (!res.ok) {
+      this.setBanner(res.data?.detail || res.data?.message || res.data?.error || 'Transmogrification ritual failed.', 'error');
+      return;
+    }
+    this.transmogConfirmed = false;
+    this.setBanner(`Transmogrification ritual initiated (${this.legacyDraft.transmogTarget}).`, 'ok');
+    await this.refreshAll({ silent: true });
   }
 
   async retireActiveCharacter() {

@@ -14,6 +14,7 @@ use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
 use InAbsentia\Sidecar\Ledger\AuditService;
 use InAbsentia\Sidecar\Ledger\ContractService;
+use InAbsentia\Sidecar\Ledger\DiscoveryAndNationService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\GovernanceService;
 use InAbsentia\Sidecar\Ledger\KnowledgeService;
@@ -76,13 +77,15 @@ $topicClient = ($byondHost !== '' && $byondPort > 0 && $byondAgent !== '' && $by
     : null;
 
 $accounts = new AccountService($pdo, $tokens, $gamedata, $gatewaySecret);
-$economy = new EconomyService($pdo, $accounts, $topicClient, $audit);
-$governance = new GovernanceService($pdo, $accounts, $wsHub, $topicClient);
-$contracts = new ContractService($pdo, $accounts, $gamedata, $wsHub, $topicClient);
+$economy = new EconomyService($pdo, $accounts, $topicClient, $audit, $gamedata);
+$governance = new GovernanceService($pdo, $accounts, $wsHub, $topicClient, $audit);
+$contracts = new ContractService($pdo, $accounts, $gamedata, $wsHub, $topicClient, $economy);
 $knowledge = new KnowledgeService($gamedata, $accounts);
 $world = new WorldService($pdo, $gamedata);
 $world->seedDefaultWorldIfEmpty();
-$worldEvents = new WorldEventReceiver($webhookSecret, $accounts, $economy, $contracts, $world, $wsHub);
+$nation = new DiscoveryAndNationService($pdo, $accounts, $world, $gamedata, $wsHub, $topicClient, $audit);
+$nation->seedGreatWorksIfEmpty();
+$worldEvents = new WorldEventReceiver($webhookSecret, $accounts, $economy, $contracts, $world, $wsHub, $nation);
 
 $app = new GatewayApp(
     $accounts,
@@ -100,6 +103,7 @@ $app = new GatewayApp(
     $logger,
     $audit,
     $gatewaySecret,
+    $nation,
 );
 
 $loop = Loop::get();

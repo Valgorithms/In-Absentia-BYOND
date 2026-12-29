@@ -16,43 +16,63 @@ final class KnowledgeService
     }
 
     /**
-     * Browse all parent Knowledge domains and their recipe variants.
+     * Browse all parent Knowledge domains and their recipe variants (redacting undiscovered secret variants!).
      *
-     * @return array{knowledge: list<array<string, mixed>>, recipes: array<string, array<string, mixed>>}
+     * @param array<string, true> $discoveredSecrets
+     * @return array{knowledge: list<array<string, mixed>>, recipes: array<string, array<string, mixed>>, redacted_secret_count: int}
      */
-    public function listKnowledge(?string $characterId = null): array
+    public function listKnowledge(?string $characterId = null, array $discoveredSecrets = []): array
     {
         $knownSet = $this->characterKnownSet($characterId);
         $inventoryCounts = $this->characterResearchMaterialCounts($characterId);
 
         $list = [];
+        $redactedCount = 0;
         foreach ($this->gamedata->parents() as $parentId => $parent) {
-            $list[] = $this->formatParentKnowledge((string) $parentId, $parent, $knownSet, $inventoryCounts);
+            $list[] = $this->formatParentKnowledge((string) $parentId, $parent, $knownSet, $inventoryCounts, $discoveredSecrets, $redactedCount);
+        }
+
+        $publicRecipes = [];
+        foreach ($this->gamedata->recipes() as $rid => $recipe) {
+            $isSecret = ($recipe['visibility'] ?? 'public') === 'secret';
+            if ($isSecret && !isset($knownSet[(string) $rid]) && !$this->gamedata->isSecretDiscovered((string) $rid, 'recipe', $discoveredSecrets)) {
+                continue;
+            }
+            $publicRecipes[(string) $rid] = $recipe;
         }
 
         return [
             'knowledge' => $list,
-            'recipes' => $this->gamedata->recipes(),
+            'recipes' => $publicRecipes,
+            'redacted_secret_count' => $redactedCount,
         ];
     }
 
     /**
      * Inspect a parent Knowledge (e.g., `iron_sword`) or specific recipe variant (e.g., `iron_sword:folded`).
      *
+     * @param array<string, true> $discoveredSecrets
      * @return array<string, mixed>
      */
-    public function getKnowledge(string $id, ?string $characterId = null): array
+    public function getKnowledge(string $id, ?string $characterId = null, array $discoveredSecrets = []): array
     {
         $knownSet = $this->characterKnownSet($characterId);
         $inventoryCounts = $this->characterResearchMaterialCounts($characterId);
 
         $parent = $this->gamedata->parent($id);
         if ($parent !== null) {
-            return $this->formatParentKnowledge($id, $parent, $knownSet, $inventoryCounts);
+            $redacted = 0;
+
+            return $this->formatParentKnowledge($id, $parent, $knownSet, $inventoryCounts, $discoveredSecrets, $redacted);
         }
 
         $recipe = $this->gamedata->recipe($id);
         if ($recipe !== null) {
+            $isSecret = ($recipe['visibility'] ?? 'public') === 'secret';
+            if ($isSecret && !isset($knownSet[$id]) && !$this->gamedata->isSecretDiscovered($id, 'recipe', $discoveredSecrets)) {
+                throw new HttpException(404, 'KNOWLEDGE_NOT_FOUND', "Knowledge not found: {$id}");
+            }
+
             return $this->formatVariant($id, $recipe, $knownSet, $inventoryCounts);
         }
 
@@ -142,15 +162,33 @@ final class KnowledgeService
      * @param array<string, mixed> $parent
      * @param array<string, true> $knownSet
      * @param array<string, int> $inventoryCounts
+     * @param array<string, true> $discoveredSecrets
      * @return array<string, mixed>
      */
-    private function formatParentKnowledge(string $parentId, array $parent, array $knownSet, array $inventoryCounts): array
-    {
+    private function formatParentKnowledge(
+        string $parentId,
+        array $parent,
+        array $knownSet,
+        array $inventoryCounts,
+        array $discoveredSecrets,
+        int &$redactedCount,
+    ): array {
         $variants = [];
         foreach (($parent['variants'] ?? []) as $variantId) {
             $vid = (string) $variantId;
             $recipe = $this->gamedata->recipe($vid);
             if ($recipe === null) {
+                continue;
+            }
+            $isSecret = ($recipe['visibility'] ?? 'public') === 'secret';
+            if ($isSecret && !isset($knownSet[$vid]) && !$this->gamedata->isSecretDiscovered($vid, 'recipe', $discoveredSecrets)) {
+                $redactedCount++;
+                $variants[] = [
+                    'id' => '???',
+                    'discovered' => false,
+                    'known' => false,
+                    'secret' => true,
+                ];
                 continue;
             }
             $variants[] = $this->formatVariant($vid, $recipe, $knownSet, $inventoryCounts);

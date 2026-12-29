@@ -11,7 +11,9 @@ use InAbsentia\Sidecar\Database\DatabaseFactory;
 use InAbsentia\Sidecar\Database\MigrationRunner;
 use InAbsentia\Sidecar\Domain\GameDataLoader;
 use InAbsentia\Sidecar\Ledger\AccountService;
+use InAbsentia\Sidecar\Ledger\AuditService;
 use InAbsentia\Sidecar\Ledger\ContractService;
+use InAbsentia\Sidecar\Ledger\DiscoveryAndNationService;
 use InAbsentia\Sidecar\Ledger\EconomyService;
 use InAbsentia\Sidecar\Ledger\GovernanceService;
 use InAbsentia\Sidecar\Ledger\KnowledgeService;
@@ -46,14 +48,17 @@ final class HttpApiPlaythroughTest extends TestCase
         $transport = new MockTopicTransport();
         $topicClient = new TopicClient('127.0.0.1', 7777, 'ia_gateway', 'token-0123456789abcdef0123456789abcd', $transport);
 
+        $audit = new AuditService($this->pdo);
         $this->accounts = new AccountService($this->pdo, $tokens, $gamedata, self::GW_SECRET);
-        $economy = new EconomyService($this->pdo, $this->accounts);
-        $governance = new GovernanceService($this->pdo, $this->accounts, $wsHub, $topicClient);
-        $contracts = new ContractService($this->pdo, $this->accounts, $gamedata, $wsHub, $topicClient);
+        $economy = new EconomyService($this->pdo, $this->accounts, $topicClient, $audit, $gamedata);
+        $governance = new GovernanceService($this->pdo, $this->accounts, $wsHub, $topicClient, $audit);
+        $contracts = new ContractService($this->pdo, $this->accounts, $gamedata, $wsHub, $topicClient, $economy);
         $knowledge = new KnowledgeService($gamedata, $this->accounts);
         $world = new WorldService($this->pdo, $gamedata);
         $this->zoneId = $world->seedDefaultWorldIfEmpty();
-        $worldEvents = new WorldEventReceiver(self::WH_SECRET, $this->accounts, $economy, $contracts, $world, $wsHub);
+        $nation = new DiscoveryAndNationService($this->pdo, $this->accounts, $world, $gamedata, $wsHub, $topicClient, $audit);
+        $nation->seedGreatWorksIfEmpty();
+        $worldEvents = new WorldEventReceiver(self::WH_SECRET, $this->accounts, $economy, $contracts, $world, $wsHub, $nation);
 
         $this->app = new GatewayApp(
             $this->accounts,
@@ -68,6 +73,9 @@ final class HttpApiPlaythroughTest extends TestCase
             $wsHub,
             new RateLimiter(500, 60.0),
             $topicClient,
+            audit: $audit,
+            gatewaySecret: self::GW_SECRET,
+            nation: $nation,
         );
     }
 

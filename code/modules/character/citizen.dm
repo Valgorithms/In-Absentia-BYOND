@@ -72,6 +72,12 @@
 	repository("characters").add(src)
 
 /mob/living/ia_citizen/Destroy(force = FALSE)
+	SET_LAZY(equip_tool, null)
+	SET_LAZY(equip_weapon, null)
+	SET_LAZY(equip_ward, null)
+	SET_LAZY(equip_focus, null)
+	SET_LAZY(equip_pack, null)
+	SET_LAZY(mounted_on, null)
 	if (id)
 		repository("characters").remove(src)
 	return ..()
@@ -106,6 +112,8 @@
 	var/list/sp = ia_gamedata().species_def(species_id)
 	if (islist(sp) && islist(sp["stat_modifiers"]) && isnum(sp["stat_modifiers"][stat_key]))
 		mult = sp["stat_modifiers"][stat_key]
+	if (stat_key == IA_STAT_INT || stat_key == IA_STAT_WIS)
+		mult *= elder_mental_multiplier()
 	return round(raw * mult, 0.01)
 
 /mob/living/ia_citizen/proc/meets_stat_mins(list/stat_mins)
@@ -175,7 +183,10 @@
 /mob/living/ia_citizen/proc/regen_stamina(delta_seconds)
 	if (!alive || !isnum(delta_seconds) || delta_seconds <= 0)
 		return current_stamina
-	var/mult = 1.0 + max(0, food_regen_bonus) + max(0, housing_regen_bonus)
+	var/datum/ia_zone/Z = ia_zone_get(zone_id)
+	var/office_bonus = Z ? Z.office_stamina_regen_bonus() : 0
+	var/gw_mult = ia_great_works_bonus("stamina_regen_mult") || 1.0
+	var/mult = (1.0 + max(0, food_regen_bonus) + max(0, housing_regen_bonus) + max(0, office_bonus)) * gw_mult
 	if (resting)
 		mult *= IA_REST_REGEN_MULTIPLIER
 	var/gain = stamina_regen_per_sec * mult * delta_seconds
@@ -322,6 +333,11 @@
 		"paused_contracts" = paused_contract_count(),
 		"wu_earned_total" = round(wu_earned_total, 0.01),
 		"xp_total" = round(xp_total, 0.1),
+		"life_stage" = life_stage,
+		"age_seconds" = round(age_seconds, 1),
+		"minuteman_garrison" = minuteman_garrison ? TRUE : FALSE,
+		"standing_orders" = ensure_standing_orders().Copy(),
+		"equipment" = equipment_snapshot(),
 		"inventory" = inv,
 	)
 

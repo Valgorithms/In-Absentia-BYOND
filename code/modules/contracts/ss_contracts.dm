@@ -55,12 +55,15 @@ var/global/datum/subsystem/ia_contracts/SSia_contracts = null
 	var/dt = delta_seconds * scale
 	total_simulated_seconds += dt
 
-	// 1. Regenerate stamina & tick consumable buffs for all living citizens.
+	// 1. Regenerate stamina, tick buffs, advance mortal aging, and evaluate standing orders for idle citizens.
 	for (var/mob/living/ia_citizen/C in repository("characters").all())
 		if (QDELETED(C) || !C.alive)
 			continue
 		C.tick_buffs(dt)
 		C.regen_stamina(dt)
+		C.advance_age(dt)
+		if (C.alive && islist(C.standing_orders) && C.standing_orders["enabled"])
+			C.tick_standing_orders()
 
 	// 2. Tick all active and paused contracts.
 	for (var/datum/ia_contract/ctr in ia_contracts_repo().all())
@@ -83,7 +86,7 @@ var/global/datum/subsystem/ia_contracts/SSia_contracts = null
 			continue
 		var/obj/structure/ia_chalice/Ch = Z.get_chalice()
 		if (Ch && !QDELETED(Ch))
-			Ch.drain_charge(IA_CHALICE_DRAIN_PER_MIN * minutes)
+			Ch.drain_charge(IA_CHALICE_DRAIN_PER_MIN * minutes * Z.office_chalice_decay_mult())
 		Z.add_mana(0.5 * minutes)
 		ia_event_bridge().emit_event("zone.sync", "zone_sync:[Z.zone_id]:[round(total_simulated_seconds)]", Z.snapshot())
 

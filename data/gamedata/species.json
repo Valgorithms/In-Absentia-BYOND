@@ -4,6 +4,7 @@
     "human": {
       "id": "human",
       "name": "Human",
+      "visibility": "public",
       "unlocked_by_default": true,
       "skillpoint_cost": 0,
       "unlock_requirement": null,
@@ -33,6 +34,7 @@
     "orc": {
       "id": "orc",
       "name": "Orc",
+      "visibility": "public",
       "unlocked_by_default": true,
       "skillpoint_cost": 0,
       "unlock_requirement": null,
@@ -61,6 +63,7 @@
     "aetherwing_avian": {
       "id": "aetherwing_avian",
       "name": "Aetherwing (Avian)",
+      "visibility": "public",
       "unlocked_by_default": false,
       "skillpoint_cost": 4,
       "unlock_requirement": {
@@ -93,6 +96,7 @@
     "ironhoof_strider": {
       "id": "ironhoof_strider",
       "name": "Ironhoof Strider (Mount-Adapted)",
+      "visibility": "public",
       "unlocked_by_default": false,
       "skillpoint_cost": 4,
       "unlock_requirement": {
@@ -121,6 +125,198 @@
         "iron_ingot:smelt"
       ],
       "description": "Playable quadrupedal caravan-kin who haul heavy frontier stone and carry allied riders at half encumbrance weight."
+    },
+    "cinderborn": {
+      "id": "cinderborn",
+      "name": "Cinderborn",
+      "visibility": "secret",
+      "unlocked_by_default": false,
+      "skillpoint_cost": 6,
+      "unlock_requirement": {
+        "type": "deed",
+        "deed_id": "cinderborn",
+        "breached_raids_survived_with_ichor": 5
+      },
+      "stat_modifiers": {
+        "str": 1.2,
+        "dex": 1.0,
+        "con": 1.25,
+        "int": 0.95,
+        "wis": 0.9,
+        "cha": 0.85
+      },
+      "base_stamina_pool": 120,
+      "stamina_regen_multiplier": 1.1,
+      "carry_capacity_multiplier": 1.15,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "ichor_affinity",
+        "miasma_hardened",
+        "forge_heat_immunity"
+      ],
+      "starter_knowledge": [
+        "iron_ingot:smelt",
+        "stone_wall_repair:basic"
+      ],
+      "description": "Ashen-veined lineage awakened by veterans who endured breached Demonspawn sieges while handling volatile ichor."
+    },
+    "ley_touched": {
+      "id": "ley_touched",
+      "name": "Ley-Touched",
+      "visibility": "secret",
+      "unlocked_by_default": false,
+      "skillpoint_cost": 6,
+      "unlock_requirement": {
+        "type": "deed",
+        "deed_id": "ley_touched",
+        "chalice_wu_channeled": 500,
+        "or_survive_mana_storm_overinfusion": true
+      },
+      "stat_modifiers": {
+        "str": 0.85,
+        "dex": 1.05,
+        "con": 0.9,
+        "int": 1.3,
+        "wis": 1.2,
+        "cha": 1.05
+      },
+      "base_stamina_pool": 95,
+      "stamina_regen_multiplier": 1.15,
+      "carry_capacity_multiplier": 0.9,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "ley_resonance",
+        "overinfusion_ward",
+        "chalice_harmony"
+      ],
+      "starter_knowledge": [
+        "chalice_refill:channel"
+      ],
+      "description": "Luminous-eyed channelers reshaped by centuries of devotion to the Town Hall Chalice or surviving a Mana Storm rupture."
+    },
+    "deep_delver": {
+      "id": "deep_delver",
+      "name": "Deep Delver",
+      "visibility": "secret",
+      "unlocked_by_default": false,
+      "skillpoint_cost": 6,
+      "unlock_requirement": {
+        "type": "deed",
+        "deed_id": "deep_delver",
+        "ruins_excavated_below_storey": -2,
+        "count": 10
+      },
+      "stat_modifiers": {
+        "str": 1.15,
+        "dex": 1.1,
+        "con": 1.2,
+        "int": 1.05,
+        "wis": 1.15,
+        "cha": 0.85
+      },
+      "base_stamina_pool": 115,
+      "stamina_regen_multiplier": 1.05,
+      "carry_capacity_multiplier": 1.25,
+      "allow_mount": false,
+      "rider_weight_discount": 0.0,
+      "traits": [
+        "subterranean_sight",
+        "relic_sense",
+        "stone_endurance"
+      ],
+      "starter_knowledge": [
+        "gather_iron_ore:mine",
+        "stone_wall_repair:basic"
+      ],
+      "description": "Pale subterranean excavators adapted to buried First-Age vaults and crushing cellar depths below Ironhaven."
+    }
+  },
+  "transmogrification_rituals": {
+    "orc": {
+      "target_species": "orc",
+      "visibility": "public",
+      "reagents": {
+        "mana_crystal": 2,
+        "wild_herbs": 3,
+        "iron_ingot": 1
+      },
+      "effort_required": 90,
+      "min_chalice_stability": 0.5,
+      "base_success_chance": 0.82,
+      "mutation_risk": 0.14,
+      "death_risk": 0.04
+    },
+    "aetherwing_avian": {
+      "target_species": "aetherwing_avian",
+      "visibility": "public",
+      "reagents": {
+        "mana_crystal": 3,
+        "arcane_essence": 2,
+        "wild_herbs": 2
+      },
+      "effort_required": 120,
+      "min_chalice_stability": 0.65,
+      "base_success_chance": 0.75,
+      "mutation_risk": 0.18,
+      "death_risk": 0.07
+    },
+    "ironhoof_strider": {
+      "target_species": "ironhoof_strider",
+      "visibility": "public",
+      "reagents": {
+        "mana_crystal": 3,
+        "iron_ingot": 2,
+        "wild_herbs": 4
+      },
+      "effort_required": 120,
+      "min_chalice_stability": 0.65,
+      "base_success_chance": 0.76,
+      "mutation_risk": 0.17,
+      "death_risk": 0.07
+    },
+    "cinderborn": {
+      "target_species": "cinderborn",
+      "visibility": "secret",
+      "reagents": {
+        "demon_ichor": 2,
+        "mana_crystal": 3,
+        "eclipse_essence": 1
+      },
+      "effort_required": 160,
+      "min_chalice_stability": 0.75,
+      "base_success_chance": 0.65,
+      "mutation_risk": 0.22,
+      "death_risk": 0.13
+    },
+    "ley_touched": {
+      "target_species": "ley_touched",
+      "visibility": "secret",
+      "reagents": {
+        "astral_shard": 2,
+        "mana_crystal": 4,
+        "arcane_essence": 2
+      },
+      "effort_required": 160,
+      "min_chalice_stability": 0.8,
+      "base_success_chance": 0.68,
+      "mutation_risk": 0.2,
+      "death_risk": 0.12
+    },
+    "deep_delver": {
+      "target_species": "deep_delver",
+      "visibility": "secret",
+      "reagents": {
+        "mithril_ore": 2,
+        "mana_crystal": 3,
+        "eclipse_essence": 1
+      },
+      "effort_required": 150,
+      "min_chalice_stability": 0.7,
+      "base_success_chance": 0.7,
+      "mutation_risk": 0.2,
+      "death_risk": 0.1
     }
   }
 }

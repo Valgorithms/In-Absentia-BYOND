@@ -32,6 +32,7 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	var/list/consumables = null
 	var/list/housing_tiers = null
 	var/list/runes = null
+	var/list/runewords = null
 	var/list/instability_thresholds = null
 	var/list/raid_scaling = null
 	var/list/raid_archetypes = null
@@ -40,6 +41,12 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	var/list/offices = null
 	var/list/governance_policies = null
 	var/list/regions = null
+	var/list/procedural_frontier_rings = null
+	// Wave A-D catalogs
+	var/list/transmogrification_rituals = null
+	var/list/ruins = null
+	var/list/miasma_anomalies = null
+	var/list/great_works = null
 
 /datum/ia_gamedata/proc/read_json_file(filename)
 	var/path = "[base_dir]/[filename]"
@@ -89,6 +96,7 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	consumables = list()
 	housing_tiers = list()
 	runes = list()
+	runewords = list()
 	instability_thresholds = list()
 	raid_scaling = list()
 	raid_archetypes = list()
@@ -97,6 +105,11 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	offices = list()
 	governance_policies = list()
 	regions = list()
+	procedural_frontier_rings = list()
+	transmogrification_rituals = list()
+	ruins = list()
+	miasma_anomalies = list()
+	great_works = list()
 
 	var/list/mat_doc = read_json_file("materials.json")
 	if (islist(mat_doc) && islist(mat_doc["materials"]))
@@ -129,8 +142,11 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 		buildings = bld_doc["buildings"]
 
 	var/list/sp_doc = read_json_file("species.json")
-	if (islist(sp_doc) && islist(sp_doc["species"]))
-		species = sp_doc["species"]
+	if (islist(sp_doc))
+		if (islist(sp_doc["species"]))
+			species = sp_doc["species"]
+		if (islist(sp_doc["transmogrification_rituals"]))
+			transmogrification_rituals = sp_doc["transmogrification_rituals"]
 
 	var/list/con_doc = read_json_file("consumables.json")
 	if (islist(con_doc))
@@ -143,6 +159,8 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 	if (islist(rune_doc))
 		if (islist(rune_doc["runes"]))
 			runes = rune_doc["runes"]
+		if (islist(rune_doc["runewords"]))
+			runewords = rune_doc["runewords"]
 		if (islist(rune_doc["instability_thresholds"]))
 			instability_thresholds = rune_doc["instability_thresholds"]
 
@@ -165,8 +183,22 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 			governance_policies = gov_doc["policies"]
 
 	var/list/reg_doc = read_json_file("regions.json")
-	if (islist(reg_doc) && islist(reg_doc["regions"]))
-		regions = reg_doc["regions"]
+	if (islist(reg_doc))
+		if (islist(reg_doc["regions"]))
+			regions = reg_doc["regions"]
+		if (islist(reg_doc["procedural_frontier_rings"]))
+			procedural_frontier_rings = reg_doc["procedural_frontier_rings"]
+
+	var/list/ruin_doc = read_json_file("ruins.json")
+	if (islist(ruin_doc))
+		if (islist(ruin_doc["ruins"]))
+			ruins = ruin_doc["ruins"]
+		if (islist(ruin_doc["miasma_anomalies"]))
+			miasma_anomalies = ruin_doc["miasma_anomalies"]
+
+	var/list/gw_doc = read_json_file("great_works.json")
+	if (islist(gw_doc) && islist(gw_doc["great_works"]))
+		great_works = gw_doc["great_works"]
 
 	loaded = (length(materials) > 0 && length(recipes) > 0 && length(buildings) > 0 && length(species) > 0)
 	return loaded
@@ -215,6 +247,24 @@ var/global/datum/ia_gamedata/ia_gamedata_instance = null
 
 /datum/ia_gamedata/proc/region_def(id)
 	return islist(regions) ? regions[id] : null
+
+/datum/ia_gamedata/proc/runeword_def(id)
+	return islist(runewords) ? runewords[id] : null
+
+/datum/ia_gamedata/proc/transmog_ritual(target_species)
+	return islist(transmogrification_rituals) ? transmogrification_rituals[target_species] : null
+
+/datum/ia_gamedata/proc/ruin_def(id)
+	return islist(ruins) ? ruins[id] : null
+
+/datum/ia_gamedata/proc/anomaly_def(id)
+	return islist(miasma_anomalies) ? miasma_anomalies[id] : null
+
+/datum/ia_gamedata/proc/great_work_def(id)
+	return islist(great_works) ? great_works[id] : null
+
+/datum/ia_gamedata/proc/is_secret_entry(list/entry)
+	return islist(entry) && entry["visibility"] == "secret" ? TRUE : FALSE
 
 /datum/ia_gamedata/proc/quality_rank(tier)
 	if (!islist(quality_tiers))

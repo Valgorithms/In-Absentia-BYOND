@@ -119,5 +119,58 @@
       "target_slot": "any",
       "description": "Emits steady warm radiance that pierces subterranean cellars and frontier Miasma haze."
     }
+  },
+  "runewords": {
+    "beacon_of_the_watch": {
+      "id": "beacon_of_the_watch",
+      "name": "Beacon of the Watch",
+      "visibility": "secret",
+      "ingredients": [
+        "rune_warding",
+        "rune_light",
+        "rune_channeling"
+      ],
+      "two_rune_clue": "The twin etched glyphs hum in a watchtower cadence, straining toward a third voice of radiance, barrier, or steady conduit.",
+      "resonance_bonus": {
+        "portable_ward_radius": 3,
+        "miasma_resist": 0.5,
+        "light_radius": 8
+      },
+      "description": "Projects a portable micro-ward aura that holds deep frontier Miasma at bay during prolonged expeditions."
+    },
+    "artisans_tempo": {
+      "id": "artisans_tempo",
+      "name": "Artisan's Tempo",
+      "visibility": "secret",
+      "ingredients": [
+        "rune_haste",
+        "rune_durability",
+        "rune_sharpness"
+      ],
+      "two_rune_clue": "Each strike rings back with a rhythmic echo, as though speed, edge, and endurance seek a triad.",
+      "resonance_bonus": {
+        "passive_research_drop_bonus": 0.15,
+        "mana_storm_self_mend": true,
+        "efficiency_bonus": 0.1
+      },
+      "description": "Harmonizes tool vibration with workshop cadence, boosting passive research discoveries by 15% and self-mending during Mana Storms."
+    },
+    "abyssal_siphon": {
+      "id": "abyssal_siphon",
+      "name": "Abyssal Siphon",
+      "visibility": "secret",
+      "ingredients": [
+        "rune_channeling",
+        "rune_warding",
+        "demon_ichor"
+      ],
+      "two_rune_clue": "Dark currents curl inward across the etched barrier, hungering for an abyssal catalyst or conduit to close the siphon.",
+      "resonance_bonus": {
+        "miasma_to_mana_drain": 12,
+        "raid_dread_warden_attraction": 0.35,
+        "defense_power": 18
+      },
+      "description": "Draws corrosive raid Miasma directly into usable mana reserves, though its resonance beckons Dread Wardens."
+    }
   }
 }
